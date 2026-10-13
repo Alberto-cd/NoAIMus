@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestone 0 is done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 and 1 are done; the rest have not been started.
 
 ## 0. Foundations
 
@@ -10,13 +10,13 @@ Milestones are in dependency order. Milestone 0 is done; the rest have not been 
 
 ## 1. Rules engine
 
-- [ ] Deck, card ranks and values for 8 reyes and 4 reyes
-- [ ] Hand comparison for grande, chica, pares, juego and punto, including ties by position
-- [ ] Mus phase: discards, redeal, reshuffle when the stock runs out
-- [ ] Betting rounds: envido, raises, órdago, accept, reject
-- [ ] Scoring in lance order, with the game ending as soon as the target is reached
-- [ ] Seeded, reproducible deals
-- [ ] Tests covering each rule in [docs/RULES.md](docs/RULES.md)
+- [x] Deck, card ranks and values for 8 reyes and 4 reyes
+- [x] Hand comparison for grande, chica, pares, juego and punto, including ties by position
+- [x] Mus phase: discards, redeal, reshuffle when the stock runs out
+- [x] Betting rounds: envido, raises, órdago, accept, reject
+- [x] Scoring in lance order, with the game ending as soon as the target is reached
+- [x] Seeded, reproducible deals
+- [x] Tests covering each rule in [docs/RULES.md](docs/RULES.md)
 
 **Done when:** complete games can be simulated from a seed and every rule has a test.
 
@@ -74,7 +74,6 @@ These block or shape the milestones above. The reasoning behind each is in [docs
 
 | Decision | Blocks |
 | --- | --- |
-| Bet response order | Milestone 1 |
 | Raise sizes | Milestone 2 |
 | Observation encoding | Milestone 2 |
 | Engine performance approach | Milestone 5 |
