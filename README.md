@@ -6,7 +6,7 @@ The name is a pun on *"no hay mus"*, the call that ends the card-swapping and st
 
 NoAIMus is a simulation environment for the Spanish card game **mus**, built to pit different playing strategies against each other and measure which ones play best.
 
-> **Status: design stage.** There is no code yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
+> **Status: early development.** The project skeleton is in place but the game is not implemented yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
 
 ## What this project is
 
@@ -52,8 +52,8 @@ See [docs/RULES.md](docs/RULES.md) for the full rules as the environment will im
 
 ## Getting started
 
-Installation and usage instructions will be added with the first working version of the environment (milestone 1 in the [roadmap](ROADMAP.md)).
+There is nothing to run yet; usage instructions will be added with the first working version of the environment (milestone 1 in the [roadmap](ROADMAP.md)). To set up a development environment, see [CONTRIBUTING.md](CONTRIBUTING.md#setup).
 
 ## License
 
-Not chosen yet.
+[MIT](LICENSE).
