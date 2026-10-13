@@ -10,6 +10,7 @@ from noaimus.agents.baselines import (
     exponential,
     uniform,
 )
+from noaimus.agents.human import HumanAgent, parse_action
 from noaimus.agents.strength import strength
 from noaimus.env import Agent
 
@@ -26,9 +27,11 @@ __all__ = [
     "AGENTS",
     "Distribution",
     "HandStrengthAgent",
+    "HumanAgent",
     "PassiveAgent",
     "RandomAgent",
     "exponential",
+    "parse_action",
     "strength",
     "uniform",
 ]
