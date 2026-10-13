@@ -1,6 +1,6 @@
 # Strategies
 
-This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is a plan: no strategy is implemented yet.
+This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the random, passive and hand-strength baselines are implemented.
 
 A strategy is anything that, given what a player can see and the legal actions, picks an action. See [ENVIRONMENT.md](ENVIRONMENT.md) for what an agent observes and can do.
 
@@ -10,12 +10,12 @@ No training. These exist to give every other strategy something to be measured a
 
 | Agent | Behaviour | Purpose |
 | --- | --- | --- |
-| Random | Uniform over legal actions | Sanity check; anything useful must beat it clearly |
-| Passive | Never bets, accepts nothing | Shows how much is won by hand quality alone |
+| Random | Picks a legal action from a distribution. *Uniform* gives every action the same weight; since every bet size is a separate action, most of its actions are large bets and its games are short. *Exponential* makes each extra stone in a bet less likely, with the órdago as the largest bet of all, so it mostly bets small, and how often it bets at all can be set | Sanity check; anything useful must beat it clearly |
+| Passive | Never bets, accepts nothing, never asks for mus | Shows how much is won by hand quality alone |
 | Hand-strength heuristic | Bets and accepts according to how strong its hand is in each lance, using fixed thresholds | A reasonable non-bluffing opponent |
 | Expert heuristic | Hand strength plus position, score awareness and conventional discarding | The baseline to beat; approximates a competent human |
 
-Hand strength in a lance can be computed exactly: given a player's four cards, the probability that they beat a random opposing hand is a matter of enumeration.
+Hand strength in a lance is computed exactly: given a player's four cards, the probability that they beat a random opposing hand is a matter of enumeration. In pares, juego and punto the opposing hand is drawn from those that take part in the lance.
 
 ## Reinforcement learning
 
