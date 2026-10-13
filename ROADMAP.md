@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 2 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 3 are done; the rest have not been started.
 
 ## 0. Foundations
 
@@ -32,10 +32,10 @@ Milestones are in dependency order. Milestones 0 to 2 are done; the rest have no
 
 ## 3. Evaluation harness
 
-- [ ] Tournament runner with duplicate deals and seat swapping
-- [ ] Metrics: win rate with confidence intervals, stone difference, per-lance breakdown
-- [ ] Head-to-head matrix and ratings
-- [ ] Expert heuristic agent as the reference opponent
+- [x] Tournament runner with duplicate deals and seat swapping
+- [x] Metrics: win rate with confidence intervals, stone difference, per-lance breakdown
+- [x] Head-to-head matrix and ratings
+- [x] Expert heuristic agent as the reference opponent
 
 **Done when:** one command produces a comparison table for all existing agents.
 
