@@ -6,7 +6,7 @@ The name is a pun on *"no hay mus"*, the call that ends the card-swapping and st
 
 NoAIMus is a simulation environment for the Spanish card game **mus**, built to pit different playing strategies against each other and measure which ones play best.
 
-> **Status: early development.** The project skeleton is in place but the game is not implemented yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
+> **Status: early development.** The rules engine is implemented and can simulate complete games; there are no agents yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
 
 ## What this project is
 
@@ -31,14 +31,14 @@ Where a strategy needs training, the repo will include the training code and the
 
 ## Rule variants
 
-The environment will support the common variants through configuration:
+The environment supports the common variants through configuration:
 
 | Option | Values | Default |
 | --- | --- | --- |
 | Kings | 8 reyes (3s count as kings, 2s as aces) or 4 reyes | 8 reyes |
 | Game target | 30 or 40 stones | 40 |
 
-See [docs/RULES.md](docs/RULES.md) for the full rules as the environment will implement them.
+See [docs/RULES.md](docs/RULES.md) for the full rules as the environment implements them.
 
 ## Documentation
 
@@ -52,7 +52,20 @@ See [docs/RULES.md](docs/RULES.md) for the full rules as the environment will im
 
 ## Getting started
 
-There is nothing to run yet; usage instructions will be added with the first working version of the environment (milestone 1 in the [roadmap](ROADMAP.md)). To set up a development environment, see [CONTRIBUTING.md](CONTRIBUTING.md#setup).
+There are no agents to run yet, but the rules engine can be driven directly. This plays a game with random actions:
+
+```python
+import random
+
+from noaimus.engine import Game, Phase
+
+game = Game(seed=1)
+while game.phase is not Phase.FINISHED:
+    game.step(random.choice(game.legal_actions()))
+print(f"pair {game.winner} wins {game.scores[0]}-{game.scores[1]}")
+```
+
+To set up a development environment, see [CONTRIBUTING.md](CONTRIBUTING.md#setup).
 
 ## License
 
