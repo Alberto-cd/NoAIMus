@@ -19,12 +19,14 @@ This document describes how the game in [RULES.md](RULES.md) becomes a simulatio
 
 ## Layers
 
-The engine is kept separate from any framework, so the choice of RL library does not leak into the rules.
+The project is written in Python. The engine is kept separate from any framework, so the choice of RL library does not leak into the rules.
+
+Agents talk to the environment through the project's own interface, not through a third-party API. Adapters to PettingZoo (for RL libraries) and OpenSpiel (for its CFR and search implementations) will be added in the wrapper layer when a milestone needs them.
 
 | Layer | Responsibility |
 | --- | --- |
 | Rules engine | Game state, legal actions, transitions, scoring. No dependencies on RL frameworks. |
-| Environment wrapper | Exposes the engine through a standard agent–environment API and encodes observations. |
+| Environment wrapper | Exposes the engine through the agent interface, encodes observations, and hosts the framework adapters. |
 | Agents | Map an observation and a set of legal actions to an action. |
 | Runner | Plays games and tournaments, logs results. |
 
@@ -109,7 +111,6 @@ Every game should be recordable as its seed plus the sequence of actions taken. 
 
 | Decision | Options | Notes |
 | --- | --- | --- |
-| Language and framework | PettingZoo (turn-based multi-agent API), Gymnasium (single agent, others fixed), OpenSpiel, or a custom interface | Affects only the wrapper layer if the engine is kept independent. OpenSpiel brings CFR and search implementations. |
 | Raise sizes | e.g. +2, +5, +10 | More sizes mean a richer game and a harder learning problem. |
 | Bet response order | Sequential by turn order (proposed), or one joint decision per pair | A joint decision is simpler but removes the partner-coordination problem. |
 | Observation encoding | Flat vector, structured dictionary, or both | Depends on the agent types; search agents want the structured form. |
