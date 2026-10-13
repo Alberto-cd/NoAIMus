@@ -6,7 +6,7 @@ The name is a pun on *"no hay mus"*, the call that ends the card-swapping and st
 
 NoAIMus is a simulation environment for the Spanish card game **mus**, built to pit different playing strategies against each other and measure which ones play best.
 
-> **Status: early development.** The rules engine, the agent interface and three simple baseline agents are implemented, and a person can play against them from the terminal. There is no tournament or trained agent yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
+> **Status: early development.** The rules engine, the agent interface and the rule-based baseline agents are implemented; a person can play against them from the terminal, and a tournament compares them with each other. There is no trained agent yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
 
 ## What this project is
 
@@ -68,6 +68,13 @@ from noaimus.runner import play_game
 agents = [HandStrengthAgent(), RandomAgent(1), HandStrengthAgent(), RandomAgent(2)]
 record = play_game(agents, seed=1)
 print(f"pair {record.winner} wins {record.scores[0]}-{record.scores[1]}")
+```
+
+Compare every agent with every other. The tables that come out are explained in [docs/STRATEGIES.md](docs/STRATEGIES.md#evaluation):
+
+```sh
+uv run noaimus tournament --seed 1 --save results.json
+uv run noaimus report results.json
 ```
 
 To set up a development environment, see [CONTRIBUTING.md](CONTRIBUTING.md#setup).
