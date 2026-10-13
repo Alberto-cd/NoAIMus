@@ -89,7 +89,8 @@ def test_a_person_plays_a_whole_game() -> None:
         return "paso" if prompt.startswith("paso") else "no quiero"
 
     shown: list[str] = []
-    agents: list[Agent] = [HumanAgent(ask, shown.append), *[PassiveAgent()] * 3]
+    others = [PassiveAgent() for _ in range(3)]
+    agents: list[Agent] = [HumanAgent(ask, shown.append), *others]
     record = play_game(agents, GameConfig(target=30), seed=1)
     assert shown[-1] in ("You win the game.", "You lose the game.")
     assert (shown[-1] == "You win the game.") == (record.winner == 0)

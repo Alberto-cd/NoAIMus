@@ -61,6 +61,14 @@ def test_a_game_takes_four_agents() -> None:
         play_game([PassiveAgent()] * 3, seed=0)
 
 
+def test_one_agent_cannot_play_two_seats() -> None:
+    # Partners are separate players: one instance at both seats would see both
+    # hands.
+    partner = PassiveAgent()
+    with pytest.raises(ValueError):
+        play_game([partner, PassiveAgent(), partner, PassiveAgent()], seed=0)
+
+
 def test_each_agent_is_asked_only_on_its_own_turn() -> None:
     watchers = [Watcher(seat) for seat in range(4)]
     record = play_game(watchers, seed=2)
