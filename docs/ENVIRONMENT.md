@@ -1,0 +1,117 @@
+# Environment design
+
+This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. It is a **proposal**: nothing here is implemented, and the points under [Open decisions](#open-decisions) are still to be settled.
+
+## Goals
+
+- **Correct** — every game the environment produces is a legal game under RULES.md, and every legal game can be produced.
+- **Reproducible** — a seed fully determines the deals, so any game can be replayed.
+- **Agent-agnostic** — a heuristic, a search algorithm and a neural network all plug in through the same interface.
+- **Fast** — training needs millions of hands, so simulating a hand must be cheap.
+
+## What makes mus hard to model
+
+- **Imperfect information.** A player sees 4 of the 16 cards in play.
+- **A hidden teammate.** Partners share a reward but not their cards, so cooperation has to happen through the betting itself.
+- **Four linked bets on one hand.** The same four cards are bet on four times; a bet in grande reveals information that matters in pares and juego.
+- **Score-dependent play.** The right action depends on how close each pair is to the target. The órdago in particular is only understandable in the context of the game score, so a hand cannot be treated as an independent episode without losing something.
+- **Four players, two teams.** Most theory for imperfect-information games covers two players; the team structure here weakens those guarantees.
+
+## Layers
+
+The engine is kept separate from any framework, so the choice of RL library does not leak into the rules.
+
+| Layer | Responsibility |
+| --- | --- |
+| Rules engine | Game state, legal actions, transitions, scoring. No dependencies on RL frameworks. |
+| Environment wrapper | Exposes the engine through a standard agent–environment API and encodes observations. |
+| Agents | Map an observation and a set of legal actions to an action. |
+| Runner | Plays games and tournaments, logs results. |
+
+## Episode structure
+
+Three levels are available, and different uses want different ones:
+
+| Level | Ends when | Suited to |
+| --- | --- | --- |
+| Hand | The four lances are scored | Fast experiments, heuristic tuning |
+| Game | A pair reaches the target | Training and evaluation that respect score-dependent play |
+| Match | A pair wins best-of-N games | Tournaments |
+
+The engine works at the game level. A single hand can be simulated by starting from a given score.
+
+## Turn order
+
+Agents act one at a time. Two points of the rules need to be made sequential:
+
+- **Declarations** in pares and juego are forced by the cards, so the engine makes them automatically. They are events agents observe, not actions agents choose.
+- **Responding to a bet.** In real play either opponent may answer. The proposal is to ask the opponents in turn order: the first may accept, raise, or decline; if they decline, the second gets the same choice; the bet is rejected only if both decline.
+
+## Observations
+
+Everything a player at the table would legitimately know:
+
+| Item | Notes |
+| --- | --- |
+| Own hand | Four cards. Suits can be dropped, since they never matter. |
+| Seat relative to the mano | Determines speaking order and ties. |
+| Score of both pairs | And the game target. |
+| Current phase | Mus, grande, chica, pares, juego or punto. |
+| Mus history | How many cards each player discarded in each round, and who stopped the mus. |
+| Own discards | The cards this player threw away. |
+| Declarations | Who declared pares and juego. |
+| Betting history | Every action in the current hand, in order, including lances already closed. |
+| Current stake | The amount on the table and the amount already accepted. |
+| Legal actions | A mask over the action space. |
+
+Hidden: the other three hands, the stock, and other players' discards.
+
+## Actions
+
+| Phase | Actions |
+| --- | --- |
+| Mus | `mus`, `no mus` |
+| Discard | Any non-empty subset of the four cards — 15 options |
+| Betting, no bet open | `paso`, `envido`, raise, `órdago` |
+| Betting, bet open | `quiero`, `no quiero`, raise, `órdago` |
+
+Raises can be any number of stones in principle. For learning agents the action space has to be finite, so raise sizes will be restricted to a small fixed set; the exact set is an open decision.
+
+Illegal actions are never offered: the mask is authoritative, and submitting a masked action is an error rather than a penalty.
+
+## Rewards
+
+Both partners always receive the same reward. Candidate signals:
+
+| Signal | Advantage | Drawback |
+| --- | --- | --- |
+| Game result (+1 / −1) | Exactly the real objective | Sparse; a game is many hands long |
+| Stone difference per hand | Dense, low variance | Ignores the score, so it misjudges órdagos and end-game play |
+| Change in estimated win probability | Dense and score-aware | Needs a win-probability model first |
+
+The game result is the reference objective. Anything else is a training aid and should be validated against it.
+
+## Configuration
+
+| Parameter | Values | Default |
+| --- | --- | --- |
+| Kings | `8 reyes`, `4 reyes` | `8 reyes` |
+| Game target | 30, 40 | 40 |
+| Starting score | Any legal score | 0–0 |
+| Starting mano | Seat, or random | Random |
+| Seed | Integer | None (random) |
+
+## Logging and replay
+
+Every game should be recordable as its seed plus the sequence of actions taken. That is enough to replay it exactly, inspect an agent's decisions, and compare two agents on identical deals.
+
+## Open decisions
+
+| Decision | Options | Notes |
+| --- | --- | --- |
+| Language and framework | PettingZoo (turn-based multi-agent API), Gymnasium (single agent, others fixed), OpenSpiel, or a custom interface | Affects only the wrapper layer if the engine is kept independent. OpenSpiel brings CFR and search implementations. |
+| Raise sizes | e.g. +2, +5, +10 | More sizes mean a richer game and a harder learning problem. |
+| Bet response order | Sequential by turn order (proposed), or one joint decision per pair | A joint decision is simpler but removes the partner-coordination problem. |
+| Observation encoding | Flat vector, structured dictionary, or both | Depends on the agent types; search agents want the structured form. |
+| Señas | Not modelled, or an optional signalling channel between partners | Changes the game substantially; best treated as a later experiment. |
+| Engine performance | Pure high-level implementation, or a vectorised / compiled core | Decide once the first training runs show how many hands per second are needed. |
