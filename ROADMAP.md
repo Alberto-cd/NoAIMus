@@ -1,12 +1,12 @@
 # Roadmap
 
-Milestones are in dependency order. None has been started.
+Milestones are in dependency order. Milestone 0 is done; the rest have not been started.
 
 ## 0. Foundations
 
-- [ ] Choose the language and framework (see open decisions below)
-- [ ] Set up the repository: version control, project layout, tests, linting
-- [ ] Choose a license
+- [x] Choose the language and framework: Python 3.12, with a custom agent interface
+- [x] Set up the repository: version control, project layout, tests, linting
+- [x] Choose a license: MIT
 
 ## 1. Rules engine
 
@@ -74,8 +74,6 @@ These block or shape the milestones above. The reasoning behind each is in [docs
 
 | Decision | Blocks |
 | --- | --- |
-| Language and framework | Milestone 0 |
-| License | Milestone 0 |
 | Bet response order | Milestone 1 |
 | Raise sizes | Milestone 2 |
 | Observation encoding | Milestone 2 |
