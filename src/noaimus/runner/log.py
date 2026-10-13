@@ -59,16 +59,29 @@ def _decode(data: dict[str, Any]) -> Action:
             return _NAMES[name]
 
 
+def encode_config(config: GameConfig) -> dict[str, Any]:
+    return {
+        "kings": config.kings.value,
+        "target": config.target,
+        "starting_score": list(config.starting_score),
+        "starting_mano": config.starting_mano,
+    }
+
+
+def decode_config(data: dict[str, Any]) -> GameConfig:
+    first, second = data["starting_score"]
+    return GameConfig(
+        kings=Kings(data["kings"]),
+        target=data["target"],
+        starting_score=(first, second),
+        starting_mano=data["starting_mano"],
+    )
+
+
 def to_json(record: GameRecord) -> str:
-    config = record.config
     data = {
         "version": _VERSION,
-        "config": {
-            "kings": config.kings.value,
-            "target": config.target,
-            "starting_score": list(config.starting_score),
-            "starting_mano": config.starting_mano,
-        },
+        "config": encode_config(record.config),
         "seed": record.seed,
         "agents": list(record.agents),
         "actions": [{"seat": seat, **_encode(a)} for seat, a in record.actions],
@@ -82,16 +95,9 @@ def from_json(text: str) -> GameRecord:
     data = json.loads(text)
     if data["version"] != _VERSION:
         raise ValueError(f"unknown record version {data['version']}")
-    config = data["config"]
     first, second = data["scores"]
-    start_first, start_second = config["starting_score"]
     return GameRecord(
-        config=GameConfig(
-            kings=Kings(config["kings"]),
-            target=config["target"],
-            starting_score=(start_first, start_second),
-            starting_mano=config["starting_mano"],
-        ),
+        config=decode_config(data["config"]),
         seed=data["seed"],
         agents=tuple(data["agents"]),
         actions=tuple((a["seat"], _decode(a)) for a in data["actions"]),
