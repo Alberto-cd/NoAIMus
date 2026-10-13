@@ -1,6 +1,6 @@
 # Environment design
 
-This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. It is a **proposal**: nothing here is implemented, and the points under [Open decisions](#open-decisions) are still to be settled.
+This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. The rules engine is implemented; the layers above it are a **proposal**, and the points under [Open decisions](#open-decisions) are still to be settled.
 
 ## Goals
 
@@ -47,7 +47,7 @@ The engine works at the game level. A single hand can be simulated by starting f
 Agents act one at a time. Two points of the rules need to be made sequential:
 
 - **Declarations** in pares and juego are forced by the cards, so the engine makes them automatically. They are events agents observe, not actions agents choose.
-- **Responding to a bet.** In real play either opponent may answer. The proposal is to ask the opponents in turn order: the first may accept, raise, or decline; if they decline, the second gets the same choice; the bet is rejected only if both decline.
+- **Responding to a bet.** In real play either opponent may answer. The engine asks the opponents in turn order, starting after the bettor: the first may accept, raise, or decline; if they decline, the second gets the same choice; the bet is rejected only if both decline. A single joint decision per pair would be simpler, but it would remove the partner-coordination problem.
 
 ## Observations
 
@@ -74,10 +74,11 @@ Hidden: the other three hands, the stock, and other players' discards.
 | --- | --- |
 | Mus | `mus`, `no mus` |
 | Discard | Any non-empty subset of the four cards — 15 options |
-| Betting, no bet open | `paso`, `envido`, raise, `órdago` |
-| Betting, bet open | `quiero`, `no quiero`, raise, `órdago` |
+| Betting, no bet open | `paso`, `envido N`, `órdago` |
+| Betting, bet open | `quiero`, `no quiero`, `envido N`, `órdago` |
+| Betting, órdago open | `quiero`, `no quiero` |
 
-Raises can be any number of stones in principle. For learning agents the action space has to be finite, so raise sizes will be restricted to a small fixed set; the exact set is an open decision.
+`envido N` opens a bet of N stones, or raises the open bet by N. The engine accepts any N from 2 up to what keeps the bet within the game target. For learning agents the action space has to be small, so the wrapper will restrict the sizes offered to a fixed set; the exact set is an open decision.
 
 Illegal actions are never offered: the mask is authoritative, and submitting a masked action is an error rather than a penalty.
 
@@ -112,7 +113,6 @@ Every game should be recordable as its seed plus the sequence of actions taken. 
 | Decision | Options | Notes |
 | --- | --- | --- |
 | Raise sizes | e.g. +2, +5, +10 | More sizes mean a richer game and a harder learning problem. |
-| Bet response order | Sequential by turn order (proposed), or one joint decision per pair | A joint decision is simpler but removes the partner-coordination problem. |
 | Observation encoding | Flat vector, structured dictionary, or both | Depends on the agent types; search agents want the structured form. |
 | Señas | Not modelled, or an optional signalling channel between partners | Changes the game substantially; best treated as a later experiment. |
 | Engine performance | Pure high-level implementation, or a vectorised / compiled core | Decide once the first training runs show how many hands per second are needed. |
