@@ -9,7 +9,11 @@ from noaimus.env.observation import HandSummary, Observation
 class Agent(ABC):
     """A player: given what it can see, it picks one of the legal actions.
 
-    An agent plays one seat of one game at a time.
+    An agent plays one seat of one game at a time. The runner builds one instance
+    per seat and is the only one to call it, so the two players of a pair are
+    separate instances that know nothing of each other. An agent keeps what it
+    learns on itself, never on its class or its module, where a partner could
+    read it.
     """
 
     @property
