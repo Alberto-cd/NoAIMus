@@ -93,6 +93,8 @@ docs: describe the bet response order
 | `test` | Adding or correcting tests |
 | `refactor` | A code change that neither fixes a bug nor adds a capability |
 | `perf` | A performance improvement |
+| `style` | Formatting only, with no change in behaviour |
+| `ci` | CI workflows and the checks they run |
 | `chore` | Tooling, dependencies, repository upkeep |
 
 A change that breaks existing behaviour or interfaces adds `!` after the type (`feat!:`) and explains the break in the commit body.
