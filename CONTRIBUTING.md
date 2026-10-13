@@ -20,6 +20,8 @@ uv run pre-commit install   # run the checks below on every commit
 
 CI runs the same four checks on every pull request.
 
+Code is formatted in the [Black](https://black.readthedocs.io/) style with its default line length of 88. The project formatter is `ruff format`, which reproduces Black's output, so editors set up with Black at its defaults produce the same result. Formatting is never discussed in review: run the formatter and commit what it produces.
+
 ## Layout
 
 | Path | Contents |
