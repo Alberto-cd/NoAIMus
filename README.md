@@ -6,7 +6,7 @@ The name is a pun on *"no hay mus"*, the call that ends the card-swapping and st
 
 NoAIMus is a simulation environment for the Spanish card game **mus**, built to pit different playing strategies against each other and measure which ones play best.
 
-> **Status: early development.** The rules engine is implemented and can simulate complete games; there are no agents yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
+> **Status: early development.** The rules engine, the agent interface and three simple baseline agents are implemented, and a person can play against them from the terminal. There is no tournament or trained agent yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
 
 ## What this project is
 
@@ -52,17 +52,22 @@ See [docs/RULES.md](docs/RULES.md) for the full rules as the environment impleme
 
 ## Getting started
 
-There are no agents to run yet, but the rules engine can be driven directly. This plays a game with random actions:
+With [uv](https://docs.astral.sh/uv/) installed, play a game against the baseline agents, then look back at it with every hand face up:
+
+```sh
+uv run noaimus play --log game.json
+uv run noaimus replay game.json
+```
+
+Agents play each other through `play_game`. The seed fixes every deal:
 
 ```python
-import random
+from noaimus.agents import HandStrengthAgent, RandomAgent
+from noaimus.runner import play_game
 
-from noaimus.engine import Game, Phase
-
-game = Game(seed=1)
-while game.phase is not Phase.FINISHED:
-    game.step(random.choice(game.legal_actions()))
-print(f"pair {game.winner} wins {game.scores[0]}-{game.scores[1]}")
+agents = [HandStrengthAgent(), RandomAgent(1), HandStrengthAgent(), RandomAgent(2)]
+record = play_game(agents, seed=1)
+print(f"pair {record.winner} wins {record.scores[0]}-{record.scores[1]}")
 ```
 
 To set up a development environment, see [CONTRIBUTING.md](CONTRIBUTING.md#setup).
