@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 and 1 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 2 are done; the rest have not been started.
 
 ## 0. Foundations
 
@@ -22,11 +22,11 @@ Milestones are in dependency order. Milestones 0 and 1 are done; the rest have n
 
 ## 2. Environment and baselines
 
-- [ ] Agent interface: observations, legal-action mask, actions
-- [ ] Environment wrapper around the engine
-- [ ] Random, passive and hand-strength agents
-- [ ] Game log and replay
-- [ ] A way for a human to play against agents from the terminal
+- [x] Agent interface: observations, legal actions, actions
+- [x] Environment wrapper around the engine
+- [x] Random, passive and hand-strength agents
+- [x] Game log and replay
+- [x] A way for a human to play against agents from the terminal
 
 **Done when:** four agents can play a full game through the public interface and the game can be replayed from its log.
 
@@ -74,7 +74,5 @@ These block or shape the milestones above. The reasoning behind each is in [docs
 
 | Decision | Blocks |
 | --- | --- |
-| Raise sizes | Milestone 2 |
-| Observation encoding | Milestone 2 |
 | Engine performance approach | Milestone 5 |
 | Whether to model señas | Nothing yet |

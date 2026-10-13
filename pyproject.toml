@@ -8,6 +8,9 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = []
 
+[project.scripts]
+noaimus = "noaimus.runner.cli:main"
+
 [dependency-groups]
 dev = [
     "hypothesis>=6.100",

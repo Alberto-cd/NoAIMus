@@ -163,6 +163,11 @@ class Game:
         """The seat that acts next, or None once the game is over."""
         return self._queue[0] if self._queue else None
 
+    @property
+    def pots(self) -> dict[Lance, int]:
+        """Per lance closed, what its winner collects besides hand bonuses."""
+        return dict(self._pots)
+
     def legal_actions(self) -> tuple[Action, ...]:
         match self.phase:
             case Phase.MUS:

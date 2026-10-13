@@ -20,6 +20,7 @@ from noaimus.engine import (
     Suit,
     full_deck,
 )
+from noaimus.env import Environment
 
 _NUMBERS = {"A": 1, "S": 10, "C": 11, "R": 12}
 _SUITS = list(Suit)
@@ -55,22 +56,36 @@ def hand(text: str) -> list[Card]:
     return cards(text)[0]
 
 
-def deal(
-    *hands: str,
+def _setup(
+    hands: tuple[str, ...],
     mano: int = 0,
     top: str = "",
     kings: Kings = Kings.EIGHT,
     target: int = 40,
     score: tuple[int, int] = (0, 0),
-) -> Game:
-    """A game in which seat i is dealt `hands[i]` and `top` is drawn next."""
+) -> tuple[GameConfig, list[Card]]:
     *dealt, drawn = cards(*hands, top)
     stock = [card for i in range(4) for card in dealt[(mano + i) % 4]] + drawn
     stock += [card for card in full_deck() if card not in stock]
     config = GameConfig(
         kings=kings, target=target, starting_score=score, starting_mano=mano
     )
+    return config, stock
+
+
+def deal(*hands: str, **options: Any) -> Game:
+    """A game in which seat i is dealt `hands[i]` and `top` is drawn next.
+
+    The options are `mano`, `top`, `kings`, `target` and `score`.
+    """
+    config, stock = _setup(hands, **options)
     return Game(config, seed=0, stock=stock)
+
+
+def table(*hands: str, **options: Any) -> Environment:
+    """Like `deal`, as an environment."""
+    config, stock = _setup(hands, **options)
+    return Environment(config, seed=0, stock=stock)
 
 
 def play(game: Game, *actions: Action) -> None:
