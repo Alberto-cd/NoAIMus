@@ -1,6 +1,6 @@
 # Environment design
 
-This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. The engine, the agent interface, the baseline agents and the game runner are implemented; rewards and the framework adapters are a **proposal**, and the points under [Open decisions](#open-decisions) are still to be settled.
+This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. The engine, the agent interface, the baseline agents, the game runner and the tournament are implemented; rewards and the framework adapters are a **proposal**, and the points under [Open decisions](#open-decisions) are still to be settled.
 
 ## Goals
 
@@ -40,7 +40,7 @@ Three levels are available, and different uses want different ones:
 | Game | A pair reaches the target | Training and evaluation that respect score-dependent play |
 | Match | A pair wins best-of-N games | Tournaments |
 
-The engine works at the game level. A single hand can be simulated by starting from a given score.
+The engine works at the game level. A single hand can be simulated by starting from a given score, and the tournament plays matches: see [STRATEGIES.md](STRATEGIES.md#evaluation).
 
 ## Turn order
 

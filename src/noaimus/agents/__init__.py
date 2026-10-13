@@ -10,8 +10,9 @@ from noaimus.agents.baselines import (
     exponential,
     uniform,
 )
+from noaimus.agents.expert import ExpertAgent
 from noaimus.agents.human import HumanAgent, parse_action
-from noaimus.agents.strength import strength
+from noaimus.agents.strength import Odds, odds, strength
 from noaimus.env import Agent
 
 # The agents that can be chosen by name. Each is built from a seed, which the
@@ -21,16 +22,20 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "random-low": lambda seed: RandomAgent(seed, exponential(bet=0.5)),
     "passive": lambda seed: PassiveAgent(),
     "hand-strength": lambda seed: HandStrengthAgent(),
+    "expert": lambda seed: ExpertAgent(),
 }
 
 __all__ = [
     "AGENTS",
     "Distribution",
+    "ExpertAgent",
     "HandStrengthAgent",
     "HumanAgent",
+    "Odds",
     "PassiveAgent",
     "RandomAgent",
     "exponential",
+    "odds",
     "parse_action",
     "strength",
     "uniform",

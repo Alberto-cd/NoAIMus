@@ -1,9 +1,15 @@
+import random
+from dataclasses import fields, is_dataclass
+
 import pytest
 
 from helpers import NOTHING, STANDARD, cards, discard, table
 from noaimus.engine import (
     Bet,
+    Card,
+    Discard,
     Envido,
+    GameConfig,
     IllegalActionError,
     Kings,
     Lance,
@@ -21,6 +27,41 @@ from noaimus.env import Discarded, Environment, Move
 def steps(environment: Environment, *actions: object) -> None:
     for action in actions:
         environment.step(action)  # type: ignore[arg-type]
+
+
+def cards_in(thing: object) -> set[Card]:
+    """Every card held anywhere inside an object."""
+    if isinstance(thing, Card):
+        return {thing}
+    if isinstance(thing, dict):
+        thing = [*thing.keys(), *thing.values()]
+    elif is_dataclass(thing):
+        thing = [getattr(thing, field.name) for field in fields(thing)]
+    if isinstance(thing, list | tuple | set | frozenset):
+        return set().union(*(cards_in(part) for part in thing))
+    return set()
+
+
+@pytest.mark.parametrize("kings", Kings)
+def test_a_player_never_sees_a_card_of_another_player(kings: Kings) -> None:
+    # Not the partner's cards either: all a player is shown, anywhere in the
+    # observation, are the cards they hold and the ones they threw away.
+    rng = random.Random(0)
+    for seed in range(20):
+        environment = Environment(GameConfig(kings=kings), seed)
+        thrown: list[set[Card]] = [set() for _ in range(4)]
+        while (seat := environment.current_player) is not None:
+            seen = environment.observation()
+            assert seen.hand == environment.game.hands[seat]
+            assert cards_in(seen) == set(seen.hand) | thrown[seat]
+            hands_over = len(environment.summaries)
+            # Mostly small actions, so that the games last many hands.
+            action = rng.choice(seen.legal_actions[:6])
+            if isinstance(action, Discard):
+                thrown[seat] |= action.cards
+            environment.step(action)
+            if len(environment.summaries) > hands_over:
+                thrown = [set() for _ in range(4)]
 
 
 def test_a_player_sees_their_own_hand_and_the_state_of_the_table() -> None:

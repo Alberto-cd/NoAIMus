@@ -42,7 +42,7 @@ Code is formatted in the [Black](https://black.readthedocs.io/) style with its d
 
 **Results are reproducible.** Anything random takes a seed. A reported result comes with the seed, the configuration and the number of games behind it.
 
-**Agents do not cheat.** An agent receives only the observation defined by the environment. It must not reach into the engine for hidden cards, even for convenience during development.
+**Agents do not cheat.** An agent receives only the observation defined by the environment. It must not reach into the engine for hidden cards, even for convenience during development. That covers the partner's cards as much as the opponents': the two agents of a pair are separate players, and must not share anything between them that the table could not see. Tests check that an observation holds no card but the player's own, and that the agents package does not import the game behind it.
 
 ## Branching
 
