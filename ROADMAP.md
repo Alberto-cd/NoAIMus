@@ -27,6 +27,7 @@ Milestones are in dependency order. Milestones 0 to 3 are done; the rest have no
 - [x] Random, passive and hand-strength agents
 - [x] Game log and replay
 - [x] A way for a human to play against agents from the terminal
+- [x] A browser app to play against agents, watch them and replay saved games
 
 **Done when:** four agents can play a full game through the public interface and the game can be replayed from its log.
 
@@ -66,7 +67,6 @@ Milestones are in dependency order. Milestones 0 to 3 are done; the rest have no
 
 - Señas as a communication channel between partners
 - Mixed-pair experiments: how well each strategy plays with an unfamiliar partner
-- A graphical interface for playing against the agents
 
 ## Open decisions
 
