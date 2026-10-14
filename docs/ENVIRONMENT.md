@@ -115,6 +115,7 @@ A game is recorded as its configuration, its seed and the sequence of actions ta
 ```sh
 uv run noaimus play --log game.json   # play against agents from the terminal
 uv run noaimus replay game.json       # show a saved game with every hand face up
+uv run noaimus watch --seed 1         # watch agents play, one decision at a time
 ```
 
 ## Open decisions

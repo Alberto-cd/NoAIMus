@@ -59,6 +59,12 @@ uv run noaimus play --log game.json
 uv run noaimus replay game.json
 ```
 
+Watch two agents play each other, one decision at a time and with every hand face up. Enter moves on to the next decision:
+
+```sh
+uv run noaimus watch --agents expert hand-strength --seed 1
+```
+
 Agents play each other through `play_game`. The seed fixes every deal:
 
 ```python
