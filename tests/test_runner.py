@@ -1,9 +1,10 @@
+import io
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from noaimus.agents import HandStrengthAgent, PassiveAgent, RandomAgent
+from noaimus.agents import ExpertAgent, HandStrengthAgent, PassiveAgent, RandomAgent
 from noaimus.engine import Action, GameConfig, Kings, Paso
 from noaimus.env import Agent, HandSummary, Observation
 from noaimus.runner import (
@@ -140,3 +141,42 @@ def test_the_replay_command_shows_the_game(
     shown = capsys.readouterr().out
     assert "Hand 1, mano: seat" in shown
     assert f"Pair {record.winner} wins" in shown
+
+
+def test_the_watch_command_stops_after_every_decision(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Two decisions are asked for one at a time, and then the game is left.
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n\nq\n"))
+    main(["watch", "--seed", "1"])
+    shown = capsys.readouterr().out
+    assert "seat 0: expert, seat 1: expert" in shown
+    assert shown.count("] ") == 3
+    assert "Game abandoned." in shown
+
+
+def test_the_watch_command_plays_on_to_the_end_of_the_hand(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO("h\nq\n"))
+    main(["watch", "--seed", "1"])
+    shown = capsys.readouterr().out
+    assert "Score" in shown
+    assert "Hand 2" not in shown
+
+
+def test_the_watch_command_plays_the_game_that_its_seed_gives(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO("g\n"))
+    main(["watch", "--agents", "expert", "passive", "--seed", "1", "--target", "30"])
+    shown = capsys.readouterr().out
+    assert "seat 0: expert, seat 1: passive, seat 2: expert" in shown
+    agents: list[Agent] = [ExpertAgent(), PassiveAgent(), ExpertAgent(), PassiveAgent()]
+    record = play_game(agents, GameConfig(target=30), seed=1)
+    assert f"Pair {record.winner} wins {record.scores[0]}-{record.scores[1]}." in shown
+
+
+def test_no_more_than_two_agents_are_watched() -> None:
+    with pytest.raises(SystemExit):
+        main(["watch", "--agents", "expert", "passive", "random"])

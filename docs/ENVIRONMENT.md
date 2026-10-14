@@ -115,7 +115,23 @@ A game is recorded as its configuration, its seed and the sequence of actions ta
 ```sh
 uv run noaimus play --log game.json   # play against agents from the terminal
 uv run noaimus replay game.json       # show a saved game with every hand face up
+uv run noaimus watch --seed 1         # watch agents play, one decision at a time
+uv run noaimus serve                  # all of the above in the browser
 ```
+
+## Web app
+
+`noaimus serve` serves a page on `127.0.0.1` (port 8000 by default) and opens it in the browser. It has three modes:
+
+| Mode | What it does |
+| --- | --- |
+| Play | The person plays seat 0 against agents, seeing only their own hand. The game stops at each showdown and on every one of the person's turns. |
+| Watch | Two agents play each other with every hand face up. The game can be played automatically at a chosen speed, or stepped through a move or a hand at a time, in either direction. |
+| Replay | A saved game record is shown the same way as a watched game. |
+
+The server keeps the game; the page only draws it. A game is sent to the page as frames, each a snapshot of the table: one for each deal, one after each action, and one for each showdown, which shows the hands as they were scored. A watched or replayed game is sent whole. A game being played is sent as it goes, and the person's actions are checked against the legal actions on the server. In play mode, a frame holds no hand but the person's own until the table is shown them at a showdown. Any game played or watched can be downloaded as a game record.
+
+The app uses the standard library only: `http.server` on the Python side, and plain HTML, CSS and JavaScript with no build step on the page.
 
 ## Open decisions
 
