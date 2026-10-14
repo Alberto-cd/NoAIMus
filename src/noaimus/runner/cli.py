@@ -20,6 +20,7 @@ from noaimus.runner.log import load, save
 from noaimus.runner.report import report
 from noaimus.runner.results import load_tournament, save_tournament
 from noaimus.runner.tournament import Team, play_tournament
+from noaimus.web import serve
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -79,7 +80,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     tables = commands.add_parser("report", help="show the tables of a saved tournament")
     tables.add_argument("results", type=Path)
 
+    web = commands.add_parser("serve", help="play, watch and replay in the browser")
+    web.add_argument("--port", type=int, default=8000, help="default: %(default)s")
+    web.add_argument(
+        "--no-browser", action="store_true", help="do not open the browser"
+    )
+
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        serve(port=args.port, browser=not args.no_browser)
+        return
     if args.command == "replay":
         print_replay(load(args.log))
         return
