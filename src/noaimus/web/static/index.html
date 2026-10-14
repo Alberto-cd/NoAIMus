@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoAIMus</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="bar">
+  <h1>NoAIMus</h1>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-mode="play" aria-selected="true">Play</button>
+    <button role="tab" data-mode="watch">Watch</button>
+    <button role="tab" data-mode="replay">Replay</button>
+  </nav>
+</header>
+
+<form id="setup" class="setup" autocomplete="off">
+  <div class="fields" data-for="play">
+    <label>Partner <select name="partner" data-agents></select></label>
+    <label>Opponents <select name="opponents" data-agents></select></label>
+  </div>
+  <div class="fields" data-for="watch">
+    <label>Pair 0 <select name="first" data-agents></select></label>
+    <label>Pair 1 <select name="second" data-agents></select></label>
+  </div>
+  <div class="fields" data-for="play watch">
+    <label>Kings
+      <select name="kings"><option value="8">8 reyes</option><option value="4">4 reyes</option></select>
+    </label>
+    <label>Target
+      <select name="target"><option>40</option><option>30</option></select>
+    </label>
+    <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
+    <button class="primary" type="submit">New game</button>
+  </div>
+  <div class="fields" data-for="replay">
+    <label class="file">Game record
+      <input name="record" type="file" accept=".json,application/json">
+    </label>
+    <span class="hint">A file saved with <code>noaimus play --log</code> or downloaded here.</span>
+  </div>
+</form>
+
+<main class="layout">
+  <section class="felt" id="table" aria-label="Table">
+    <div class="seat" data-pos="top"></div>
+    <div class="seat" data-pos="left"></div>
+    <div class="seat" data-pos="right"></div>
+    <div class="seat" data-pos="bottom"></div>
+    <div class="centre" id="centre">
+      <p class="welcome">Choose a mode and start a game.</p>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div id="score" class="score"></div>
+    <h2>This hand</h2>
+    <ol id="log" class="log"></ol>
+  </aside>
+</main>
+
+<footer id="controls" class="controls"></footer>
+<p id="error" class="error" role="alert" hidden></p>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
