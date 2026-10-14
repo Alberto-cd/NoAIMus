@@ -6,13 +6,21 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from noaimus.agents import AGENTS, HumanAgent
-from noaimus.engine import GameConfig, Kings
-from noaimus.env import Agent, Environment, action_text, award_text, hand_text
-from noaimus.runner.game import GameRecord, agent_seeds, play_game, replay
+from noaimus.engine import Action, GameConfig, Kings
+from noaimus.env import (
+    Agent,
+    Environment,
+    Observation,
+    action_text,
+    award_text,
+    hand_text,
+)
+from noaimus.runner.game import GameRecord, agent_seeds, play_game, play_out, replay
 from noaimus.runner.log import load, save
 from noaimus.runner.report import report
 from noaimus.runner.results import load_tournament, save_tournament
 from noaimus.runner.tournament import Team, play_tournament
+from noaimus.web import serve
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -48,7 +56,20 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     compare.add_argument("--save", type=Path, help="file to save the results to")
 
-    for command in (play, compare):
+    watch = commands.add_parser(
+        "watch", help="watch agents play each other, one decision at a time"
+    )
+    watch.add_argument(
+        "--agents",
+        nargs="+",
+        choices=AGENTS,
+        default=["expert"],
+        metavar="AGENT",
+        help=f"one or two of {', '.join(AGENTS)}: the agent of each pair, or of "
+        "both if only one is given (default: expert)",
+    )
+
+    for command in (play, compare, watch):
         command.add_argument("--kings", choices=("8", "4"), default="8")
         command.add_argument("--target", type=int, choices=(30, 40), default=40)
         command.add_argument("--seed", type=int, help="drawn at random if not given")
@@ -59,7 +80,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     tables = commands.add_parser("report", help="show the tables of a saved tournament")
     tables.add_argument("results", type=Path)
 
+    web = commands.add_parser("serve", help="play, watch and replay in the browser")
+    web.add_argument("--port", type=int, default=8000, help="default: %(default)s")
+    web.add_argument(
+        "--no-browser", action="store_true", help="do not open the browser"
+    )
+
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        serve(port=args.port, browser=not args.no_browser)
+        return
     if args.command == "replay":
         print_replay(load(args.log))
         return
@@ -82,6 +112,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         if args.save is not None:
             save_tournament(tournament, args.save)
             print(f"\nSaved to {args.save}.")
+        return
+    if args.command == "watch":
+        if len(args.agents) > 2:
+            parser.error("a game is watched between at most two agents")
+        watch_game(args.agents[0], args.agents[-1], config, seed)
         return
     # The person plays seat 0, so their partner is seat 2.
     _, right, opposite, left = agent_seeds(seed)
@@ -109,19 +144,94 @@ def print_replay(record: GameRecord) -> None:
     print(f"Seed {record.seed}, {record.config.kings.value} to {record.config.target}.")
     print(names)
     environment = Environment(record.config, record.seed)
-    game = environment.game
-    hand_number = -1
-    for seat, action in record.actions:
-        if game.hand_number != hand_number:
-            hand_number = game.hand_number
-            print(f"\nHand {hand_number + 1}, mano: seat {game.mano}")
-        hand, lance = hand_text(game.hands[seat]), game.lance
-        hands_over = len(environment.summaries)
+    narrator = _Narrator(environment)
+    for _, action in record.actions:
+        observation = environment.observation()
         environment.step(action)
-        where = lance.value if lance else "mus"
-        print(f"  {where:<7} seat {seat} [{hand:<11}] {action_text(action)}")
-        for summary in environment.summaries[hands_over:]:
-            awards = ", ".join(award_text(award) for award in summary.awards)
-            print(f"  {awards}. Score {summary.scores[0]}-{summary.scores[1]}")
+        print("\n".join(narrator.lines(observation, action)))
     scores = finished.game.scores
     print(f"\nPair {record.winner} wins {scores[0]}-{scores[1]}.")
+
+
+def watch_game(first: str, second: str, config: GameConfig, seed: int) -> None:
+    """Play a game between two agents, stopping after every decision.
+
+    `first` plays pair 0 and `second` pair 1. Every hand is shown face up.
+    """
+    seeds = agent_seeds(seed)
+    agents = [(first, second)[seat % 2] for seat in range(4)]
+    environment = Environment(config, seed)
+    narrator = _Narrator(environment)
+    # What to play up to without stopping: the next decision, or the end of the
+    # hand or of the game.
+    until = "decision"
+
+    def on_action(observation: Observation, action: Action, taken: float) -> None:
+        nonlocal until
+        *shown, last = narrator.lines(observation, action)
+        hand_over = environment.game.hand_number != observation.hand_number
+        if environment.game.winner is not None:
+            # The result follows, so there is nothing to wait for.
+            until = "game"
+        elif until == "hand" and hand_over:
+            until = "decision"
+        if until != "decision":
+            print("\n".join([*shown, last]))
+            return
+        if shown:
+            print("\n".join(shown))
+        # The line is ended by the Enter that asks for the next one.
+        match input(f"{last} ").strip().lower():
+            case "h":
+                until = "hand"
+            case "g":
+                until = "game"
+            case "q":
+                raise KeyboardInterrupt
+
+    print(f"Seed {seed}, {config.kings.value} to {config.target}.")
+    print(", ".join(f"seat {seat}: {name}" for seat, name in enumerate(agents)))
+    print("Enter: next decision · h: end of the hand · g: end of the game · q: quit")
+    try:
+        play_out(
+            [AGENTS[name](seeds[seat]) for seat, name in enumerate(agents)],
+            environment,
+            on_action,
+        )
+    except (EOFError, KeyboardInterrupt):
+        print("\nGame abandoned.")
+        return
+    game = environment.game
+    print(f"\nPair {game.winner} wins {game.scores[0]}-{game.scores[1]}.")
+
+
+class _Narrator:
+    """Tells a game one action at a time, with every hand face up."""
+
+    def __init__(self, environment: Environment) -> None:
+        self._environment = environment
+        self._hand_number = -1
+        self._hands_over = 0
+
+    def lines(self, observation: Observation, action: Action) -> list[str]:
+        """What to show for an action, once the environment has taken it.
+
+        `observation` is what the player who took it was shown.
+        """
+        lines = []
+        if observation.hand_number != self._hand_number:
+            self._hand_number = observation.hand_number
+            lines += [
+                "",
+                f"Hand {self._hand_number + 1}, mano: seat {observation.mano}",
+            ]
+        where = observation.lance.value if observation.lance else "mus"
+        hand = hand_text(observation.hand)
+        lines.append(
+            f"  {where:<7} seat {observation.seat} [{hand:<11}] {action_text(action)}"
+        )
+        for summary in self._environment.summaries[self._hands_over :]:
+            awards = ", ".join(award_text(award) for award in summary.awards)
+            lines.append(f"  {awards}. Score {summary.scores[0]}-{summary.scores[1]}")
+        self._hands_over = len(self._environment.summaries)
+        return lines

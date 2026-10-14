@@ -1,0 +1,701 @@
+"use strict";
+
+// The page: a table that shows one frame of a game at a time. Frames come from
+// the server (see app.py and table.py); this file only draws them and sends the
+// person's choices back.
+
+const POSITIONS = ["bottom", "right", "top", "left"];
+const STAGES = ["mus", "grande", "chica", "pares", "juego"];
+const SUIT_INK = { oros: "#a8790f", copas: "#b3261e", espadas: "#1f4f8a", bastos: "#2d5a1d" };
+const FIGURES = { 10: "S", 11: "C", 12: "R" };
+// Where the suit symbols go on the cards 1 to 7, in a 60 by 92 card.
+const PIPS = {
+  1: [[30, 46]],
+  2: [[30, 28], [30, 64]],
+  3: [[30, 24], [30, 46], [30, 68]],
+  4: [[19, 28], [41, 28], [19, 64], [41, 64]],
+  5: [[19, 26], [41, 26], [30, 46], [19, 66], [41, 66]],
+  6: [[19, 24], [41, 24], [19, 46], [41, 46], [19, 68], [41, 68]],
+  7: [[19, 22], [41, 22], [30, 34], [19, 48], [41, 48], [19, 70], [41, 70]],
+};
+// How long each frame stays on screen at normal speed, in milliseconds.
+const STEP_MS = 1000;
+const SHOWDOWN_MS = 3500;
+
+const state = {
+  mode: "play",
+  game: null, // {seed, config, seats, frames, record, id?}
+  index: 0,
+  playing: false, // autoplay in watch and replay
+  speed: 1,
+  target: 0, // in play: the frame being animated towards
+  hold: false, // in play: stopped at a showdown until the person goes on
+  selected: new Set(), // in play: the cards picked to discard
+  legal: [],
+  busy: false,
+};
+let timer = null;
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+function esc(text) {
+  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+// Cards
+
+function suitDefs() {
+  return `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="s-oros" viewBox="-10 -10 20 20">
+      <circle r="8.6" fill="#e3b23c" stroke="#8a6410" stroke-width="1.2"/>
+      <circle r="4.6" fill="none" stroke="#8a6410" stroke-width="1"/>
+      <circle r="1.6" fill="#8a6410"/>
+    </symbol>
+    <symbol id="s-copas" viewBox="-10 -10 20 20">
+      <path d="M-7 -8.5H7C7 -1 4 2 1.6 2.6V5.6H4.6V8.4H-4.6V5.6H-1.6V2.6C-4 2 -7 -1 -7 -8.5Z"
+        fill="#d04a3a" stroke="#7d1f15" stroke-width="1"/>
+      <path d="M-5 -6.5H5" stroke="#f3c26b" stroke-width="1.2"/>
+    </symbol>
+    <symbol id="s-espadas" viewBox="-10 -10 20 20">
+      <path d="M0 -9.6L2 -6.4V3.6H-2V-6.4Z" fill="#b9cde6" stroke="#1f4f8a" stroke-width="0.9"/>
+      <rect x="-6.2" y="3.4" width="12.4" height="2.2" rx="1.1" fill="#1f4f8a"/>
+      <rect x="-1.2" y="5.6" width="2.4" height="3.2" fill="#7a4a1f"/>
+      <circle cy="9.2" r="1.1" fill="#1f4f8a"/>
+    </symbol>
+    <symbol id="s-bastos" viewBox="-10 -10 20 20">
+      <g transform="rotate(-18)">
+        <path d="M-1.6 9.4L-3.2 -5Q-3.2 -9.6 0 -9.6Q3.2 -9.6 3.2 -5L1.6 9.4Z"
+          fill="#6aa84f" stroke="#2d5a1d" stroke-width="1"/>
+        <circle cx="-2.3" cy="-1" r="1.1" fill="#2d5a1d"/>
+        <circle cx="2.1" cy="3.2" r="1" fill="#2d5a1d"/>
+        <circle cx="2.3" cy="-5.2" r="1" fill="#2d5a1d"/>
+      </g>
+    </symbol>
+    <pattern id="back-weave" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#7a1f2b"/>
+      <rect width="3" height="6" fill="#8e2a37"/>
+    </pattern>
+  </defs></svg>`;
+}
+
+function pip(suit, x, y, size) {
+  const h = size / 2;
+  return `<use href="#s-${suit}" x="${x - h}" y="${y - h}" width="${size}" height="${size}"/>`;
+}
+
+function cardSvg(card, extra = "") {
+  if (!card) {
+    return `<svg class="card back" viewBox="0 0 60 92" ${extra}>
+      <rect x="1" y="1" width="58" height="90" rx="6" fill="url(#back-weave)" stroke="#3b0d14" stroke-width="1.5"/>
+      <rect x="6" y="6" width="48" height="80" rx="3" fill="none" stroke="#e9c46a" stroke-width="1.2" opacity="0.7"/>
+    </svg>`;
+  }
+  const { number, suit } = card;
+  const ink = SUIT_INK[suit];
+  let body;
+  if (FIGURES[number]) {
+    body = `<rect x="11" y="17" width="38" height="58" rx="3" fill="${ink}14" stroke="${ink}" stroke-width="1"/>
+      ${pip(suit, 30, 34, 16)}
+      <text x="30" y="66" text-anchor="middle" font-size="22" font-weight="800" fill="${ink}"
+        font-family="Georgia, serif">${FIGURES[number]}</text>`;
+  } else {
+    const size = number === 1 ? 32 : 14;
+    body = PIPS[number].map(([x, y]) => pip(suit, x, y, size)).join("");
+  }
+  const label = `${number} of ${suit}`;
+  return `<svg class="card" viewBox="0 0 60 92" role="img" aria-label="${label}" ${extra}>
+    <rect class="face" x="1" y="1" width="58" height="90" rx="6" fill="#fbf6ea" stroke="${ink}" stroke-width="1.6"/>
+    <text x="5" y="13" font-size="11" font-weight="700" fill="${ink}">${number}</text>
+    <text x="55" y="88" font-size="11" font-weight="700" fill="${ink}" text-anchor="end">${number}</text>
+    ${body}
+  </svg>`;
+}
+
+// Names
+
+function pairOf(seat) {
+  return seat % 2;
+}
+
+function seatName(seat) {
+  const name = state.game.seats[seat];
+  if (state.mode !== "play") return name;
+  return ["You", `${name} (right)`, `${name} (partner)`, `${name} (left)`][seat];
+}
+
+function shortName(seat) {
+  if (state.mode === "play") return ["You", "Right", "Partner", "Left"][seat];
+  return `Seat ${seat}`;
+}
+
+function pairName(pair) {
+  if (state.mode === "play") return pair === 0 ? "You and partner" : "Opponents";
+  const seats = state.game.seats;
+  const names = [...new Set([seats[pair], seats[pair + 2]])].join(" & ");
+  return `Pair ${pair} · ${names}`;
+}
+
+function pairStyle(pair) {
+  return `style="--pair-colour: var(--pair${pair})"`;
+}
+
+function stageOf(frame) {
+  return frame.lance || "mus";
+}
+
+// Drawing the table
+
+function frame() {
+  return state.game ? state.game.frames[state.index] : null;
+}
+
+function render() {
+  const f = frame();
+  if (!f) {
+    for (const seat of $$(".seat")) seat.innerHTML = "";
+    $("#centre").innerHTML = `<p class="welcome">${
+      state.mode === "replay" ? "Open a game record to replay it." : "Choose the players and start a new game."
+    }</p>`;
+    $("#score").innerHTML = "";
+    $("#log").innerHTML = "";
+    renderControls();
+    return;
+  }
+  renderSeats(f);
+  renderCentre(f);
+  renderScore(f);
+  renderLog(f);
+  renderControls();
+}
+
+function renderSeats(f) {
+  const stage = stageOf(f);
+  const showdown = f.phase === "showdown";
+  const picking = isMyTurn() && f.phase === "discard";
+  f.hands.forEach((hand, seat) => {
+    const el = $(`.seat[data-pos="${POSITIONS[seat]}"]`);
+    el.classList.toggle("turn", f.turn === seat);
+    const chips = [];
+    if (f.mano === seat) chips.push(`<span class="badge">Mano</span>`);
+    for (const lance of ["pares", "juego"]) {
+      const declared = f.declared[lance];
+      if (declared) {
+        chips.push(declared[seat]
+          ? `<span class="badge">${lance}</span>`
+          : `<span class="badge no">no ${lance}</span>`);
+      }
+    }
+    const cards = hand.map((card, i) => {
+      if (!picking || seat !== 0) return cardSvg(card);
+      const chosen = state.selected.has(i) ? " chosen" : "";
+      return cardSvg(card, `data-pick="${i}" tabindex="0"`).replace('class="card"', `class="card pick${chosen}"`);
+    }).join("");
+
+    let bubble = "";
+    const latest = showdown ? null : [...f.log].reverse().find((m) => m.seat === seat && m.lance === stage);
+    if (latest) {
+      const kind = latest.kind === "ordago" ? " ordago" : latest.kind === "envido" ? " bet" : "";
+      const fresh = f.last && f.last.seat === seat ? " fresh" : "";
+      bubble = `<div class="bubble${kind}${fresh}">${esc(latest.text)}</div>`;
+    }
+    el.innerHTML = `<div class="say">${bubble}</div>
+      <div class="plate" ${pairStyle(pairOf(seat))}>
+        <span class="name">${esc(seatName(seat))}</span>
+        ${state.mode === "play" ? "" : `<span class="seatno">· seat ${seat}</span>`}
+      </div>
+      <div class="hand">${cards}</div>
+      <div class="chips">${chips.join("")}</div>`;
+  });
+  for (const card of $$(".card.pick")) {
+    const toggle = () => {
+      const i = Number(card.dataset.pick);
+      if (!state.selected.delete(i)) state.selected.add(i);
+      render();
+    };
+    card.addEventListener("click", toggle);
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    });
+  }
+}
+
+function renderCentre(f) {
+  const centre = $("#centre");
+  if (f.phase === "showdown") {
+    centre.innerHTML = showdownHtml(f);
+    return;
+  }
+  const current = STAGES.indexOf(f.lance === "punto" ? "juego" : stageOf(f));
+  const lances = STAGES.map((stage, i) => {
+    let label = stage;
+    if (stage === "mus" && f.phase === "discard") label = "discard";
+    if (stage === "juego" && (f.lance === "punto" || (f.declared.juego && !f.declared.juego.some(Boolean)))) {
+      label = "punto";
+    }
+    const pot = stage === "juego" ? f.pots.juego ?? f.pots.punto : f.pots[stage];
+    const cls = i === current ? "now" : i < current ? "done" : "";
+    return `<div class="lance ${cls}"><span>${label}</span><span class="pot">${pot ? `+${pot}` : ""}</span></div>`;
+  }).join("");
+
+  let bet = "";
+  if (f.bet) {
+    const by = esc(shortName(f.bet.bettor));
+    bet = f.bet.ordago
+      ? `<div class="bet"><strong>Órdago</strong> from ${by}</div>`
+      : `<div class="bet"><strong>${f.bet.stake}</strong> stones on the table from ${by}
+          · rejecting gives ${f.bet.standing}</div>`;
+  }
+  let status = "";
+  if (f.turn !== null) {
+    const who = f.turn === 0 && state.mode === "play" ? "Your turn" : `${esc(shortName(f.turn))} to act`;
+    status = `<div>${who}</div>`;
+  }
+  centre.innerHTML = `<div class="lances">${lances}</div>${bet}${status}`;
+}
+
+function showdownHtml(f) {
+  // Awards come one per pot and bonus; they are added up per lance and pair.
+  const totals = new Map();
+  for (const award of f.awards) {
+    const key = `${award.lance}|${award.pair}`;
+    totals.set(key, (totals.get(key) || 0) + award.stones);
+  }
+  const rows = [...totals].map(([key, stones]) => {
+    const [lance, pair] = key.split("|");
+    return `<tr><td><span class="dot" ${pairStyle(pair)}></span>${lance}</td><td>+${stones}</td></tr>`;
+  }).join("");
+  const scores = `${f.scores[0]} – ${f.scores[1]}`;
+  let winner = "";
+  if (f.winner !== null) {
+    const text = state.mode === "play" ? (f.winner === 0 ? "You win!" : "You lose") : `Pair ${f.winner} wins`;
+    winner = `<p class="winner">${text}</p>`;
+  }
+  return `<div class="showdown">
+    <h3>Hand ${f.hand + 1} scored</h3>
+    <table>${rows || `<tr><td colspan="2">Nothing scored</td></tr>`}
+      <tr class="total"><td>Score</td><td>${scores}</td></tr></table>
+    ${winner}
+  </div>`;
+}
+
+function renderScore(f) {
+  const { config, seed } = state.game;
+  const target = config.target;
+  const pairs = [0, 1].map((pair) => `
+    <div class="pair" ${pairStyle(pair)}>
+      <span class="who"><span class="dot"></span>${esc(pairName(pair))}</span>
+      <span class="stones">${f.scores[pair]}</span>
+      <div class="track"><span style="width:${Math.min(100, (100 * f.scores[pair]) / target)}%"></span></div>
+    </div>`).join("");
+  $("#score").innerHTML = `
+    <div class="meta">Hand ${f.hand + 1} · ${esc(config.kings)} · to ${target} · seed ${seed}</div>
+    ${pairs}`;
+}
+
+function renderLog(f) {
+  const items = [];
+  let stage = null;
+  f.log.forEach((move, i) => {
+    if (move.lance !== stage) {
+      stage = move.lance;
+      items.push(`<li class="stage">${stage}</li>`);
+    }
+    const latest = i === f.log.length - 1 && f.last ? " latest" : "";
+    items.push(`<li class="${latest}" ${pairStyle(pairOf(move.seat))}>
+      <span class="who">${esc(shortName(move.seat))}</span><span>${esc(move.text)}</span></li>`);
+  });
+  const log = $("#log");
+  log.innerHTML = items.join("") || `<li class="stage">Dealt; mano is ${esc(shortName(f.mano))}</li>`;
+  log.scrollTop = log.scrollHeight;
+}
+
+// Controls
+
+function renderControls() {
+  const controls = $("#controls");
+  if (!state.game) {
+    controls.innerHTML = "";
+    return;
+  }
+  if (state.mode === "play") {
+    renderPlayControls(controls);
+  } else {
+    renderTimeline(controls);
+  }
+}
+
+function speedSelect() {
+  const options = [0.5, 1, 2, 4].map((s) =>
+    `<option value="${s}" ${s === state.speed ? "selected" : ""}>${s}×</option>`).join("");
+  return `<label class="group" title="Speed"><select data-speed aria-label="Speed">${options}</select></label>`;
+}
+
+function renderTimeline(controls) {
+  const frames = state.game.frames;
+  const f = frame();
+  // The controls are built once per game; afterwards only their values change,
+  // so that the slider is not replaced while it is being dragged.
+  if (!$("[data-scrub]", controls)) {
+    controls.innerHTML = `
+      <div class="group">
+        <button data-go="hand-back" title="Previous hand (Page Up)">⏮</button>
+        <button data-go="back" title="Previous move (←)">◀</button>
+        <button data-go="play" class="primary" title="Play or pause (Space)">▶ Play</button>
+        <button data-go="forward" title="Next move (→)">▶|</button>
+        <button data-go="hand-forward" title="Next hand (Page Down)">⏭</button>
+      </div>
+      <input type="range" min="0" value="0" data-scrub aria-label="Move">
+      <span class="status" data-status></span>
+      ${speedSelect()}
+      <span class="sep"></span>
+      <button data-download>Download record</button>`;
+  }
+  const scrub = $("[data-scrub]", controls);
+  scrub.max = frames.length - 1;
+  scrub.value = state.index;
+  $("[data-go=play]", controls).textContent = state.playing ? "⏸ Pause" : "▶ Play";
+  const moves = frames.filter((x, i) => i <= state.index && x.last).length;
+  const total = frames.filter((x) => x.last).length;
+  $("[data-status]", controls).textContent = `Hand ${f.hand + 1} · move ${moves} of ${total}`;
+}
+
+function isMyTurn() {
+  return state.mode === "play" && state.game && !state.busy && !state.hold
+    && state.index === state.game.frames.length - 1 && state.legal.length > 0;
+}
+
+function renderPlayControls(controls) {
+  const f = frame();
+  const last = state.index === state.game.frames.length - 1;
+  let html = "";
+  if (state.hold) {
+    html = `<button class="primary" data-continue autofocus>Next hand ▶</button>`;
+  } else if (!last || state.busy) {
+    html = `<span class="status">The others are playing…</span>
+      <button data-skip>Skip ahead</button>`;
+  } else if (isMyTurn()) {
+    html = actionButtons(f);
+  } else if (f.winner !== null) {
+    html = `<button class="primary" data-review>Review with every hand face up</button>
+      <button data-download>Download record</button>
+      <button data-again>New game</button>`;
+  }
+  controls.innerHTML = `${html}<span class="sep"></span>${speedSelect()}`;
+}
+
+function actionButtons(f) {
+  const kinds = new Set(state.legal.map((a) => a.action));
+  if (kinds.has("discard")) {
+    const n = state.selected.size;
+    return `<span class="status">Pick the cards to throw away</span>
+      <button class="primary" data-discard ${n ? "" : "disabled"}>Discard ${n || ""}</button>`;
+  }
+  const buttons = [];
+  for (const kind of ["mus", "no mus", "paso", "quiero", "no quiero"]) {
+    if (kinds.has(kind)) {
+      buttons.push(`<button ${kind === "mus" || kind === "quiero" ? 'class="primary"' : ""}
+        data-act="${kind}">${kind[0].toUpperCase()}${kind.slice(1)}</button>`);
+    }
+  }
+  const stones = state.legal.filter((a) => a.action === "envido").map((a) => a.stones);
+  if (stones.length) {
+    const min = Math.min(...stones);
+    const max = Math.max(...stones);
+    buttons.push(`<span class="group"><button data-envido>${f.bet ? "Raise" : "Envido"}</button>
+      <input type="number" data-stones min="${min}" max="${max}" value="${min}" aria-label="Stones"></span>`);
+  }
+  if (kinds.has("ordago")) buttons.push(`<button data-act="ordago">Órdago</button>`);
+  return buttons.join("");
+}
+
+// Moving through a game
+
+function stop() {
+  clearTimeout(timer);
+  timer = null;
+  state.playing = false;
+}
+
+function show(index) {
+  state.index = Math.max(0, Math.min(index, state.game.frames.length - 1));
+  render();
+}
+
+// Back: to the deal of this hand, or of the one before if already there.
+// Forward: to the showdown of this hand, or the next deal if already there.
+function jumpHand(from, direction) {
+  const frames = state.game.frames;
+  if (direction < 0) {
+    for (let i = from - 1; i > 0; i--) if (!frames[i].last) return i;
+    return 0;
+  }
+  if (frames[from].phase === "showdown") return from + 1;
+  let i = from;
+  while (i < frames.length - 1 && frames[i].phase !== "showdown") i++;
+  return i;
+}
+
+function tick() {
+  const frames = state.game.frames;
+  if (state.mode !== "play") {
+    if (!state.playing || state.index >= frames.length - 1) {
+      stop();
+      render();
+      return;
+    }
+    show(state.index + 1);
+    const wait = frame().phase === "showdown" ? SHOWDOWN_MS : STEP_MS;
+    timer = setTimeout(tick, wait / state.speed);
+    return;
+  }
+  if (state.hold || state.index >= state.target) {
+    render();
+    return;
+  }
+  show(state.index + 1);
+  const f = frame();
+  if (f.phase === "showdown" && state.index < state.target) {
+    state.hold = true;
+    render();
+    return;
+  }
+  timer = setTimeout(tick, STEP_MS / state.speed);
+}
+
+// Talking to the server
+
+async function api(path, body) {
+  const response = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
+}
+
+function showError(error) {
+  const el = $("#error");
+  el.hidden = !error;
+  el.textContent = error ? String(error.message || error) : "";
+}
+
+async function guarded(work) {
+  showError(null);
+  try {
+    await work();
+  } catch (error) {
+    showError(error);
+  }
+}
+
+function load(game, mode) {
+  stop();
+  state.mode = mode;
+  state.game = game;
+  state.index = 0;
+  state.hold = false;
+  state.selected.clear();
+  state.legal = game.legal || [];
+  $("#controls").innerHTML = "";
+  selectTab(mode);
+  if (mode === "play") {
+    state.target = game.frames.length - 1;
+    render();
+    timer = setTimeout(tick, STEP_MS / state.speed);
+  } else {
+    render();
+  }
+}
+
+async function send(action) {
+  const game = state.game;
+  state.busy = true;
+  state.selected.clear();
+  render();
+  try {
+    const data = await api(`/api/play/${game.id}`, { action, since: game.frames.length });
+    game.frames.push(...data.frames);
+    game.record = data.record;
+    state.legal = data.legal;
+    state.target = game.frames.length - 1;
+  } finally {
+    state.busy = false;
+  }
+  // The person's own move is shown at once; the agents' answers one by one.
+  show(state.index + 1);
+  if (frame().phase === "showdown" && state.index < state.target) {
+    state.hold = true;
+    render();
+    return;
+  }
+  timer = setTimeout(tick, STEP_MS / state.speed);
+}
+
+function download() {
+  const { record, seed } = state.game;
+  const blob = new Blob([JSON.stringify(record)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `noaimus-${seed}.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+// Setup
+
+function selectTab(mode) {
+  for (const tab of $$(".tabs button")) {
+    tab.setAttribute("aria-selected", String(tab.dataset.mode === mode));
+  }
+  for (const group of $$("#setup .fields")) {
+    group.hidden = !group.dataset.for.split(" ").includes(mode);
+  }
+}
+
+function formValues() {
+  const form = $("#setup");
+  const values = Object.fromEntries(new FormData(form));
+  delete values.record;
+  values.target = Number(values.target);
+  values.seed = values.seed === "" ? null : Number(values.seed);
+  return values;
+}
+
+async function start() {
+  const values = formValues();
+  if (state.mode === "play") {
+    load(await api("/api/play", values), "play");
+  } else if (state.mode === "watch") {
+    const game = await api("/api/watch", values);
+    load(game, "watch");
+    state.playing = true;
+    timer = setTimeout(tick, STEP_MS / state.speed);
+  }
+}
+
+async function setup() {
+  document.body.insertAdjacentHTML("afterbegin", suitDefs());
+  const { agents } = await api("/api/options");
+  const defaults = { partner: "expert", opponents: "expert", first: "expert", second: "hand-strength" };
+  for (const select of $$("select[data-agents]")) {
+    select.innerHTML = agents.map((name) =>
+      `<option ${name === defaults[select.name] ? "selected" : ""}>${esc(name)}</option>`).join("");
+  }
+  selectTab(state.mode);
+  render();
+
+  for (const tab of $$(".tabs button")) {
+    tab.addEventListener("click", () => {
+      stop();
+      state.mode = tab.dataset.mode;
+      state.game = null;
+      state.hold = false;
+      selectTab(state.mode);
+      showError(null);
+      render();
+    });
+  }
+
+  $("#setup").addEventListener("submit", (event) => {
+    event.preventDefault();
+    guarded(start);
+  });
+
+  $("input[name=record]").addEventListener("change", (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    guarded(async () => {
+      let record;
+      try {
+        record = JSON.parse(await file.text());
+      } catch {
+        throw new Error("that file is not JSON");
+      }
+      load(await api("/api/replay", record), "replay");
+    });
+    event.target.value = "";
+  });
+
+  const controls = $("#controls");
+  controls.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button || button.disabled) return;
+    const d = button.dataset;
+    if (d.go) {
+      const playing = state.playing;
+      stop();
+      if (d.go === "play") {
+        if (!playing) {
+          if (state.index >= state.game.frames.length - 1) state.index = 0;
+          state.playing = true;
+          tick();
+          return;
+        }
+      } else if (d.go === "back") show(state.index - 1);
+      else if (d.go === "forward") show(state.index + 1);
+      else if (d.go === "hand-back") show(jumpHand(state.index, -1));
+      else if (d.go === "hand-forward") show(jumpHand(state.index, 1));
+      render();
+    } else if (d.download !== undefined) {
+      download();
+    } else if (d.continue !== undefined) {
+      state.hold = false;
+      tick();
+    } else if (d.skip !== undefined) {
+      clearTimeout(timer);
+      // Up to the next showdown, or to the person's turn.
+      let i = state.index;
+      const frames = state.game.frames;
+      while (i < state.target && frames[i + 1].phase !== "showdown") i++;
+      if (i < state.target) {
+        i++;
+        state.hold = i < state.target;
+      }
+      show(i);
+    } else if (d.act) {
+      guarded(() => send({ action: d.act }));
+    } else if (d.envido !== undefined) {
+      const input = $("[data-stones]", controls);
+      const stones = Number(input.value);
+      if (!(stones >= Number(input.min) && stones <= Number(input.max))) {
+        showError(`Bet between ${input.min} and ${input.max} stones.`);
+        return;
+      }
+      guarded(() => send({ action: "envido", stones }));
+    } else if (d.discard !== undefined) {
+      const hand = frame().hands[0];
+      const cards = [...state.selected].map((i) => [hand[i].number, hand[i].suit]);
+      guarded(() => send({ action: "discard", cards }));
+    } else if (d.review !== undefined) {
+      guarded(async () => load(await api("/api/replay", state.game.record), "replay"));
+    } else if (d.again !== undefined) {
+      guarded(start);
+    }
+  });
+  controls.addEventListener("input", (event) => {
+    if (event.target.matches("[data-scrub]")) {
+      stop();
+      show(Number(event.target.value));
+    }
+  });
+  controls.addEventListener("change", (event) => {
+    if (event.target.matches("[data-speed]")) state.speed = Number(event.target.value);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (!state.game || state.mode === "play" || event.target.closest("input, select")) return;
+    const keys = {
+      ArrowLeft: "back", ArrowRight: "forward", " ": "play",
+      PageUp: "hand-back", PageDown: "hand-forward",
+    };
+    const go = keys[event.key];
+    if (!go) return;
+    event.preventDefault();
+    $(`[data-go="${go}"]`)?.click();
+  });
+}
+
+setup().catch(showError);

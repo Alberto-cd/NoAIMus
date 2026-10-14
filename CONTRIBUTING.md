@@ -30,6 +30,7 @@ Code is formatted in the [Black](https://black.readthedocs.io/) style with its d
 | `src/noaimus/env/` | Agent interface, observation encoding, framework adapters |
 | `src/noaimus/agents/` | Strategies |
 | `src/noaimus/runner/` | Games, tournaments, logging |
+| `src/noaimus/web/` | Browser app for playing, watching and replaying. Standard library only. |
 | `tests/` | Tests |
 
 ## Principles
