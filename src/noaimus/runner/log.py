@@ -36,7 +36,7 @@ _NAMES: dict[str, Action] = {
 }
 
 
-def _encode(action: Action) -> dict[str, Any]:
+def encode_action(action: Action) -> dict[str, Any]:
     match action:
         case Envido(stones):
             return {"action": "envido", "stones": stones}
@@ -48,7 +48,7 @@ def _encode(action: Action) -> dict[str, Any]:
             return {"action": next(k for k, v in _NAMES.items() if v == action)}
 
 
-def _decode(data: dict[str, Any]) -> Action:
+def decode_action(data: dict[str, Any]) -> Action:
     match data["action"]:
         case "envido":
             return Envido(data["stones"])
@@ -84,7 +84,7 @@ def to_json(record: GameRecord) -> str:
         "config": encode_config(record.config),
         "seed": record.seed,
         "agents": list(record.agents),
-        "actions": [{"seat": seat, **_encode(a)} for seat, a in record.actions],
+        "actions": [{"seat": seat, **encode_action(a)} for seat, a in record.actions],
         "scores": list(record.scores),
         "winner": record.winner,
     }
@@ -100,7 +100,7 @@ def from_json(text: str) -> GameRecord:
         config=decode_config(data["config"]),
         seed=data["seed"],
         agents=tuple(data["agents"]),
-        actions=tuple((a["seat"], _decode(a)) for a in data["actions"]),
+        actions=tuple((a["seat"], decode_action(a)) for a in data["actions"]),
         scores=(first, second),
         winner=data["winner"],
     )
