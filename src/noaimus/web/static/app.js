@@ -21,7 +21,7 @@ const PIPS = {
 // How long each frame stays on screen at normal speed, in milliseconds.
 const STEP_MS = 1000;
 const SHOWDOWN_MS = 3500;
-// How long the lance banner is on the table; style.css animates it for as long.
+// How long the lance banner is on the table at 1×; it is shorter at higher speeds.
 const ANNOUNCE_MS = 1400;
 
 const state = {
@@ -37,6 +37,7 @@ const state = {
   busy: false,
   announced: null, // the hand and lance last announced on the table
   announcedAt: 0, // when it was announced, in performance.now() time
+  announcedFor: 0, // and for how many milliseconds
   closing: false, // the frame shown ends a lance, and the next is not yet announced
 };
 let timer = null;
@@ -167,25 +168,26 @@ function render() {
     renderControls();
     return;
   }
-  // A move that ends a lance is shown with the lance it ended, before the next one is announced.
+  // A move that ends a lance or a hand is shown on the table as it was,
+  // before the next lance or the showdown is announced.
   const view = state.closing ? state.game.frames[state.index - 1] : f;
   renderSeats(f, view);
   renderCentre(view, !state.closing);
-  renderScore(f);
+  renderScore(view);
   renderLog(f);
   renderControls();
 }
 
 function renderSeats(f, view) {
   const said = sayings(f.log, view);
-  const showdown = f.phase === "showdown";
+  const showdown = view.phase === "showdown";
   const picking = isMyTurn() && f.phase === "discard";
-  f.hands.forEach((hand, seat) => {
+  view.hands.forEach((hand, seat) => {
     const el = $(`.seat[data-pos="${POSITIONS[seat]}"]`);
     el.classList.toggle("turn", f.turn === seat);
     const chips = [];
     for (const lance of ["pares", "juego"]) {
-      const declared = f.declared[lance];
+      const declared = view.declared[lance];
       if (declared) {
         chips.push(declared[seat]
           ? `<span class="badge">${lance}</span>`
@@ -231,6 +233,7 @@ function renderCentre(f, current) {
   const centre = $("#centre");
   if (f.phase === "showdown") {
     centre.innerHTML = showdownHtml(f);
+    if (current) announce(f);
     return;
   }
   const now = STAGES.indexOf(currentStage(f));
@@ -281,16 +284,23 @@ function stageLabel(f, stage = currentStage(f)) {
 
 // A banner across the table each time the lance changes, so it is not missed.
 function announce(f) {
-  const label = stageLabel(f);
+  const label = f.phase !== "showdown" ? stageLabel(f) : f.winner !== null ? winnerText(f) : "Showdown";
   const key = `${f.hand}|${label}`;
   if (key === state.announced) return;
   state.announced = key;
   state.announcedAt = performance.now();
+  state.announcedFor = ANNOUNCE_MS / state.speed;
   const banner = $("#announce");
   banner.innerHTML = `<small>Hand ${f.hand + 1}</small><strong>${esc(label)}</strong>`;
+  banner.style.animationDuration = `${state.announcedFor}ms`;
   banner.classList.remove("show");
   void banner.offsetWidth; // restarts the animation
   banner.classList.add("show");
+}
+
+function winnerText(f) {
+  if (state.mode === "play") return f.winner === 0 ? "You win!" : "You lose";
+  return `Pair ${f.winner} wins`;
 }
 
 function showdownHtml(f) {
@@ -305,11 +315,7 @@ function showdownHtml(f) {
     return `<tr><td><span class="dot" ${pairStyle(pair)}></span>${lance}</td><td>+${stones}</td></tr>`;
   }).join("");
   const scores = `${f.scores[0]} – ${f.scores[1]}`;
-  let winner = "";
-  if (f.winner !== null) {
-    const text = state.mode === "play" ? (f.winner === 0 ? "You win!" : "You lose") : `Pair ${f.winner} wins`;
-    winner = `<p class="winner">${text}</p>`;
-  }
+  const winner = f.winner !== null ? `<p class="winner">${winnerText(f)}</p>` : "";
   return `<div class="showdown">
     <h3>Hand ${f.hand + 1} scored</h3>
     <table>${rows || `<tr><td colspan="2">Nothing scored</td></tr>`}
@@ -474,24 +480,34 @@ function stop() {
   state.playing = false;
 }
 
-// Playing on, a frame that ends a lance is first shown as closing it.
+// Playing on, a frame that ends a lance or a hand is first shown as closing it.
 function show(index, playing = false) {
   state.index = Math.max(0, Math.min(index, state.game.frames.length - 1));
-  state.closing = playing && endsLance(state.index);
+  state.closing = playing && endsStage(state.index);
   render();
 }
 
-function endsLance(index) {
+function endsStage(index) {
   const frames = state.game.frames;
   const f = frames[index];
-  if (index === 0 || !f.last || f.phase === "showdown") return false;
-  return stageLabel(f) !== stageLabel(frames[index - 1]);
+  if (index === 0 || !f.last) return false;
+  return f.phase === "showdown" || stageLabel(f) !== stageLabel(frames[index - 1]);
 }
 
 function open() {
   state.closing = false;
+  if (atHeldShowdown()) {
+    state.hold = true;
+    render();
+    return;
+  }
   render();
-  schedule(STEP_MS);
+  schedule(frame().phase === "showdown" ? SHOWDOWN_MS : STEP_MS);
+}
+
+// In play, the game stops at each showdown but the last until the person goes on.
+function atHeldShowdown() {
+  return state.mode === "play" && !state.closing && frame().phase === "showdown" && state.index < state.target;
 }
 
 // Back: to the deal of this hand, or of the one before if already there.
@@ -508,9 +524,9 @@ function jumpHand(from, direction) {
   return i;
 }
 
-// The next step waits for a lance banner still showing, whatever the speed.
+// The next step waits for a lance banner still showing.
 function schedule(ms) {
-  const banner = ANNOUNCE_MS - (performance.now() - state.announcedAt);
+  const banner = state.announcedFor - (performance.now() - state.announcedAt);
   timer = setTimeout(tick, Math.max(ms / state.speed, banner));
 }
 
@@ -527,7 +543,7 @@ function tick() {
       return;
     }
     show(state.index + 1, true);
-    const wait = frame().phase === "showdown" ? SHOWDOWN_MS : STEP_MS;
+    const wait = frame().phase === "showdown" && !state.closing ? SHOWDOWN_MS : STEP_MS;
     schedule(wait);
     return;
   }
@@ -540,8 +556,7 @@ function tick() {
     return;
   }
   show(state.index + 1, true);
-  const f = frame();
-  if (f.phase === "showdown" && state.index < state.target) {
+  if (atHeldShowdown()) {
     state.hold = true;
     render();
     return;
@@ -613,7 +628,7 @@ async function send(action) {
   }
   // The person's own move is shown at once; the agents' answers one by one.
   show(state.index + 1, true);
-  if (frame().phase === "showdown" && state.index < state.target) {
+  if (atHeldShowdown()) {
     state.hold = true;
     render();
     return;
