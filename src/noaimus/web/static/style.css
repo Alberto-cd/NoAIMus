@@ -296,9 +296,65 @@ button:disabled { opacity: 0.45; cursor: default; }
   opacity: 0.65;
 }
 
-.lance.now { background: var(--on-felt); color: #1d2a22; opacity: 1; font-weight: 700; }
+.lance.now {
+  background: var(--gold);
+  color: #1d2a22;
+  opacity: 1;
+  font-weight: 700;
+  transform: scale(1.15);
+  box-shadow: 0 0 0 2px var(--on-felt), 0 4px 12px #0005;
+}
+
 .lance.done { opacity: 0.9; }
 .lance .pot { font-size: 11px; font-weight: 600; min-height: 1.4em; }
+
+/* The banner shown when the lance changes */
+
+.announce {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.announce strong {
+  padding: 10px 48px;
+  border-radius: 14px;
+  background: var(--gold);
+  color: #1d2a22;
+  font-size: 56px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 0 10px 40px #0007;
+}
+
+.announce small {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px #0008;
+}
+
+.announce.show { animation: announce 1.4s ease-out; }
+
+@keyframes announce {
+  0% { opacity: 0; transform: scale(0.6); }
+  15% { opacity: 1; transform: scale(1.05); }
+  25% { transform: scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announce.show { animation: announce-fade 1.4s; }
+  @keyframes announce-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+}
 
 .bet {
   padding: 6px 14px;
@@ -434,4 +490,5 @@ button:disabled { opacity: 0.45; cursor: default; }
   .seat[data-pos="top"] .hand { --card-w: 40px; }
   .bar, .setup { padding-left: 16px; padding-right: 16px; }
   .lance { min-width: 48px; padding: 3px 5px; }
+  .announce strong { font-size: 34px; padding: 8px 28px; }
 }
