@@ -52,10 +52,15 @@
     <div class="centre" id="centre">
       <p class="welcome">Choose a mode and start a game.</p>
     </div>
+    <div class="announce" id="announce" aria-live="polite"></div>
   </section>
 
   <aside class="panel">
     <div id="score" class="score"></div>
+    <section id="hands" hidden>
+      <h2>Hands</h2>
+      <div class="hands"><table id="hands-table"></table></div>
+    </section>
     <h2>This hand</h2>
     <ol id="log" class="log"></ol>
   </aside>
