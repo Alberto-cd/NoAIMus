@@ -484,6 +484,50 @@ button:disabled { opacity: 0.45; cursor: default; }
   border-radius: 6px;
   background: var(--surface);
 }
+/* The person's moves */
+
+.controls .status strong { color: var(--text); text-transform: capitalize; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+.actions > button, .stake > button { min-width: 84px; padding: 8px 16px; font-weight: 600; }
+
+/* The plain answers share the table's green, so they read as the choices they are */
+.controls .actions > button:not(.ordago) {
+  border: 2px solid var(--accent);
+  color: var(--accent);
+}
+.controls .actions > button:not(.ordago):hover { background: var(--accent); color: var(--accent-text); }
+
+.controls .ordago { border: 2px solid var(--danger); color: var(--danger); }
+.controls .ordago:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+/* The stones and the bet made with them, joined in one control */
+.stake {
+  display: inline-flex;
+  align-items: stretch;
+  border: 2px solid var(--gold);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.controls .stake button { border: 0; border-radius: 0; }
+.controls .stake [data-step] { min-width: 0; padding: 8px 10px; }
+.controls .stake input[type="number"] {
+  width: 44px;
+  border: 0;
+  border-radius: 0;
+  text-align: center;
+  font-weight: 700;
+  -moz-appearance: textfield;
+}
+.stake input::-webkit-inner-spin-button, .stake input::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+.controls .stake .bet { background: var(--gold); color: #3a2c05; }
+.controls .stake .bet:hover { filter: brightness(1.08); }
+.stake .bet small { font-weight: 500; opacity: 0.75; }
+
+.controls .speed { color: var(--muted); font-size: 13px; }
+.controls .speed select { color: var(--text); }
+
 .controls select { padding: 5px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); }
 .controls .sep { width: 1px; height: 24px; background: var(--border); }
 

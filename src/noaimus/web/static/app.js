@@ -367,7 +367,7 @@ function renderControls() {
 function speedSelect() {
   const options = [0.5, 1, 2, 4].map((s) =>
     `<option value="${s}" ${s === state.speed ? "selected" : ""}>${s}×</option>`).join("");
-  return `<label class="group" title="Speed"><select data-speed aria-label="Speed">${options}</select></label>`;
+  return `<label class="group speed">Speed <select data-speed>${options}</select></label>`;
 }
 
 function renderTimeline(controls) {
@@ -430,22 +430,40 @@ function actionButtons(f) {
     return `<span class="status">Pick the cards to throw away</span>
       <button class="primary" data-discard ${n ? "" : "disabled"}>Discard ${n || ""}</button>`;
   }
+  // The answers look alike; a bet is coloured like the bubble it puts on the table.
   const buttons = [];
   for (const kind of ["mus", "no mus", "paso", "quiero", "no quiero"]) {
     if (kinds.has(kind)) {
-      buttons.push(`<button ${kind === "mus" || kind === "quiero" ? 'class="primary"' : ""}
-        data-act="${kind}">${kind[0].toUpperCase()}${kind.slice(1)}</button>`);
+      buttons.push(`<button data-act="${kind}">${kind[0].toUpperCase()}${kind.slice(1)}</button>`);
     }
   }
   const stones = state.legal.filter((a) => a.action === "envido").map((a) => a.stones);
   if (stones.length) {
     const min = Math.min(...stones);
     const max = Math.max(...stones);
-    buttons.push(`<span class="group"><button data-envido>${f.bet ? "Raise" : "Envido"}</button>
-      <input type="number" data-stones min="${min}" max="${max}" value="${min}" aria-label="Stones"></span>`);
+    buttons.push(`<span class="stake" role="group" aria-label="${f.bet ? "Raise" : "Envido"}">
+      <button data-step="-1" aria-label="Fewer stones">−</button>
+      <input type="number" data-stones min="${min}" max="${max}" value="${min}" aria-label="Stones">
+      <button data-step="1" aria-label="More stones">+</button>
+      <button class="bet" data-envido>${envidoLabel(f, min)}</button>
+    </span>`);
   }
-  if (kinds.has("ordago")) buttons.push(`<button data-act="ordago">Órdago</button>`);
-  return buttons.join("");
+  if (kinds.has("ordago")) buttons.push(`<button class="ordago" data-act="ordago">Órdago</button>`);
+  const lance = esc(stageLabel(f));
+  return `<span class="status">Your move · <strong>${lance}</strong></span>
+    <div class="actions">${buttons.join("")}</div>`;
+}
+
+function envidoLabel(f, stones) {
+  if (!f.bet) return `Envido ${stones}`;
+  return `Raise ${stones} <small>to ${f.bet.stake + stones}</small>`;
+}
+
+function setStake(stones) {
+  const input = $("[data-stones]");
+  const value = Math.max(Number(input.min), Math.min(Number(input.max), stones));
+  if (Number.isFinite(value)) input.value = value;
+  $("[data-envido]").innerHTML = envidoLabel(frame(), Number(input.value));
 }
 
 // Moving through a game
@@ -729,6 +747,8 @@ async function setup() {
       show(i);
     } else if (d.act) {
       guarded(() => send({ action: d.act }));
+    } else if (d.step) {
+      setStake(Number($("[data-stones]", controls).value) + Number(d.step));
     } else if (d.envido !== undefined) {
       const input = $("[data-stones]", controls);
       const stones = Number(input.value);
@@ -751,6 +771,8 @@ async function setup() {
     if (event.target.matches("[data-scrub]")) {
       stop();
       show(Number(event.target.value));
+    } else if (event.target.matches("[data-stones]")) {
+      $("[data-envido]").innerHTML = envidoLabel(frame(), Number(event.target.value) || 0);
     }
   });
   controls.addEventListener("change", (event) => {
