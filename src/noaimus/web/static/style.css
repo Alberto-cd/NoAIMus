@@ -436,6 +436,34 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 .track span { display: block; height: 100%; background: var(--pair-colour); transition: width 0.4s; }
 
+/* The stones each pair took, hand by hand */
+.hands {
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.hands table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.hands th, .hands td { padding: 4px 10px; text-align: right; }
+.hands thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+.hands th:first-child { text-align: left; }
+.hands tbody th { font-weight: 400; color: var(--muted); }
+.hands td.best { font-weight: 700; color: var(--pair-colour); }
+.hands .sum { color: var(--muted); }
+.hands tr.latest { background: color-mix(in srgb, var(--gold) 18%, transparent); }
+.hands tr.latest .sum { color: var(--text); font-weight: 600; }
+.hands .dot { margin-right: 4px; }
+
 .log {
   list-style: none;
   margin: 0;
