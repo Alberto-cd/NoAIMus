@@ -164,6 +164,7 @@ function render() {
       state.mode === "replay" ? "Open a game record to replay it." : "Choose the players and start a new game."
     }</p>`;
     $("#score").innerHTML = "";
+    $("#hands").hidden = true;
     $("#log").innerHTML = "";
     renderControls();
     return;
@@ -174,6 +175,7 @@ function render() {
   renderSeats(f, view);
   renderCentre(view, !state.closing);
   renderScore(view);
+  renderHands(state.closing ? state.index - 1 : state.index);
   renderLog(f);
   renderControls();
 }
@@ -336,6 +338,32 @@ function renderScore(f) {
   $("#score").innerHTML = `
     <div class="meta">Hand ${f.hand + 1} · ${esc(config.kings)} · to ${target} · seed ${seed}</div>
     ${pairs}`;
+}
+
+// What each pair took in each hand played so far, up to the frame given,
+// worked out from the score at each showdown.
+function renderHands(upto) {
+  const frames = state.game.frames;
+  const rows = [];
+  let before = [0, 0];
+  for (let i = 0; i <= upto; i++) {
+    const f = frames[i];
+    if (f.phase !== "showdown") continue;
+    const gains = [0, 1].map((pair) => f.scores[pair] - before[pair]);
+    const best = gains[0] === gains[1] ? null : gains[0] > gains[1] ? 0 : 1;
+    const cells = gains.map((g, pair) =>
+      `<td class="${pair === best ? "best" : ""}" ${pairStyle(pair)}>${g ? `+${g}` : "–"}</td>`).join("");
+    const latest = i === upto ? ' class="latest"' : "";
+    rows.push(`<tr${latest}><th scope="row">${f.hand + 1}</th>${cells}<td class="sum">${f.scores[0]} – ${f.scores[1]}</td></tr>`);
+    before = f.scores;
+  }
+  $("#hands").hidden = rows.length === 0;
+  const dot = (pair) => `<span class="dot" ${pairStyle(pair)}></span>`;
+  const short = (pair) => (state.mode === "play" ? (pair === 0 ? "Us" : "Them") : `Pair ${pair}`);
+  $("#hands-table").innerHTML = `<thead><tr><th>Hand</th><th>${dot(0)}${short(0)}</th>
+    <th>${dot(1)}${short(1)}</th><th class="sum">Score</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+  const box = $(".hands");
+  box.scrollTop = box.scrollHeight;
 }
 
 function renderLog(f) {
