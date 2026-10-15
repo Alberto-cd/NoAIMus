@@ -21,6 +21,8 @@ const PIPS = {
 // How long each frame stays on screen at normal speed, in milliseconds.
 const STEP_MS = 1000;
 const SHOWDOWN_MS = 3500;
+// How long the lance banner is on the table; style.css animates it for as long.
+const ANNOUNCE_MS = 1400;
 
 const state = {
   mode: "play",
@@ -33,6 +35,8 @@ const state = {
   selected: new Set(), // in play: the cards picked to discard
   legal: [],
   busy: false,
+  announced: null, // the hand and lance last announced on the table
+  announcedAt: 0, // when it was announced, in performance.now() time
 };
 let timer = null;
 
@@ -228,15 +232,11 @@ function renderCentre(f) {
   }
   const current = STAGES.indexOf(f.lance === "punto" ? "juego" : stageOf(f));
   const lances = STAGES.map((stage, i) => {
-    let label = stage;
-    if (stage === "mus" && f.phase === "discard") label = "discard";
-    if (stage === "juego" && (f.lance === "punto" || (f.declared.juego && !f.declared.juego.some(Boolean)))) {
-      label = "punto";
-    }
     const pot = stage === "juego" ? f.pots.juego ?? f.pots.punto : f.pots[stage];
     const cls = i === current ? "now" : i < current ? "done" : "";
-    return `<div class="lance ${cls}"><span>${label}</span><span class="pot">${pot ? `+${pot}` : ""}</span></div>`;
+    return `<div class="lance ${cls}"><span>${stageLabel(f, stage)}</span><span class="pot">${pot ? `+${pot}` : ""}</span></div>`;
   }).join("");
+  announce(f, stageLabel(f, STAGES[current]));
 
   let bet = "";
   if (f.bet) {
@@ -252,6 +252,27 @@ function renderCentre(f) {
     status = `<div>${who}</div>`;
   }
   centre.innerHTML = `<div class="lances">${lances}</div>${bet}${status}`;
+}
+
+function stageLabel(f, stage) {
+  if (stage === "mus" && f.phase === "discard") return "discard";
+  if (stage === "juego" && (f.lance === "punto" || (f.declared.juego && !f.declared.juego.some(Boolean)))) {
+    return "punto";
+  }
+  return stage;
+}
+
+// A banner across the table each time the lance changes, so it is not missed.
+function announce(f, label) {
+  const key = `${f.hand}|${label}`;
+  if (key === state.announced) return;
+  state.announced = key;
+  state.announcedAt = performance.now();
+  const banner = $("#announce");
+  banner.innerHTML = `<small>Hand ${f.hand + 1}</small><strong>${esc(label)}</strong>`;
+  banner.classList.remove("show");
+  void banner.offsetWidth; // restarts the animation
+  banner.classList.add("show");
 }
 
 function showdownHtml(f) {
@@ -436,6 +457,12 @@ function jumpHand(from, direction) {
   return i;
 }
 
+// The next step waits for a lance banner still showing, whatever the speed.
+function schedule(ms) {
+  const banner = ANNOUNCE_MS - (performance.now() - state.announcedAt);
+  timer = setTimeout(tick, Math.max(ms / state.speed, banner));
+}
+
 function tick() {
   const frames = state.game.frames;
   if (state.mode !== "play") {
@@ -446,7 +473,7 @@ function tick() {
     }
     show(state.index + 1);
     const wait = frame().phase === "showdown" ? SHOWDOWN_MS : STEP_MS;
-    timer = setTimeout(tick, wait / state.speed);
+    schedule(wait);
     return;
   }
   if (state.hold || state.index >= state.target) {
@@ -460,7 +487,7 @@ function tick() {
     render();
     return;
   }
-  timer = setTimeout(tick, STEP_MS / state.speed);
+  schedule(STEP_MS);
 }
 
 // Talking to the server
@@ -497,6 +524,7 @@ function load(game, mode) {
   state.game = game;
   state.index = 0;
   state.hold = false;
+  state.announced = null;
   state.selected.clear();
   state.legal = game.legal || [];
   $("#controls").innerHTML = "";
@@ -504,7 +532,7 @@ function load(game, mode) {
   if (mode === "play") {
     state.target = game.frames.length - 1;
     render();
-    timer = setTimeout(tick, STEP_MS / state.speed);
+    schedule(STEP_MS);
   } else {
     render();
   }
@@ -531,7 +559,7 @@ async function send(action) {
     render();
     return;
   }
-  timer = setTimeout(tick, STEP_MS / state.speed);
+  schedule(STEP_MS);
 }
 
 function download() {
@@ -572,7 +600,7 @@ async function start() {
     const game = await api("/api/watch", values);
     load(game, "watch");
     state.playing = true;
-    timer = setTimeout(tick, STEP_MS / state.speed);
+    schedule(STEP_MS);
   }
 }
 
