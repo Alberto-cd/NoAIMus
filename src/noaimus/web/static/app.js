@@ -21,6 +21,8 @@ const PIPS = {
 // How long each frame stays on screen at normal speed, in milliseconds.
 const STEP_MS = 1000;
 const SHOWDOWN_MS = 3500;
+// How long the lance banner is on the table at 1×; it is shorter at higher speeds.
+const ANNOUNCE_MS = 1400;
 
 const state = {
   mode: "play",
@@ -33,6 +35,10 @@ const state = {
   selected: new Set(), // in play: the cards picked to discard
   legal: [],
   busy: false,
+  announced: null, // the hand and lance last announced on the table
+  announcedAt: 0, // when it was announced, in performance.now() time
+  announcedFor: 0, // and for how many milliseconds
+  closing: false, // the frame shown ends a lance, and the next is not yet announced
 };
 let timer = null;
 
@@ -158,28 +164,32 @@ function render() {
       state.mode === "replay" ? "Open a game record to replay it." : "Choose the players and start a new game."
     }</p>`;
     $("#score").innerHTML = "";
+    $("#hands").hidden = true;
     $("#log").innerHTML = "";
     renderControls();
     return;
   }
-  renderSeats(f);
-  renderCentre(f);
-  renderScore(f);
+  // A move that ends a lance or a hand is shown on the table as it was,
+  // before the next lance or the showdown is announced.
+  const view = state.closing ? state.game.frames[state.index - 1] : f;
+  renderSeats(f, view);
+  renderCentre(view, !state.closing);
+  renderScore(view);
+  renderHands(state.closing ? state.index - 1 : state.index);
   renderLog(f);
   renderControls();
 }
 
-function renderSeats(f) {
-  const stage = stageOf(f);
-  const showdown = f.phase === "showdown";
+function renderSeats(f, view) {
+  const said = sayings(f.log, view);
+  const showdown = view.phase === "showdown";
   const picking = isMyTurn() && f.phase === "discard";
-  f.hands.forEach((hand, seat) => {
+  view.hands.forEach((hand, seat) => {
     const el = $(`.seat[data-pos="${POSITIONS[seat]}"]`);
     el.classList.toggle("turn", f.turn === seat);
     const chips = [];
-    if (f.mano === seat) chips.push(`<span class="badge">Mano</span>`);
     for (const lance of ["pares", "juego"]) {
-      const declared = f.declared[lance];
+      const declared = view.declared[lance];
       if (declared) {
         chips.push(declared[seat]
           ? `<span class="badge">${lance}</span>`
@@ -193,7 +203,7 @@ function renderSeats(f) {
     }).join("");
 
     let bubble = "";
-    const latest = showdown ? null : [...f.log].reverse().find((m) => m.seat === seat && m.lance === stage);
+    const latest = showdown ? null : said.findLast((m) => m.seat === seat);
     if (latest) {
       const kind = latest.kind === "ordago" ? " ordago" : latest.kind === "envido" ? " bet" : "";
       const fresh = f.last && f.last.seat === seat ? " fresh" : "";
@@ -201,6 +211,7 @@ function renderSeats(f) {
     }
     el.innerHTML = `<div class="say">${bubble}</div>
       <div class="plate" ${pairStyle(pairOf(seat))}>
+        ${f.mano === seat ? `<span class="mano" title="Mano" role="img" aria-label="Mano">M</span>` : ""}
         <span class="name">${esc(seatName(seat))}</span>
         ${state.mode === "play" ? "" : `<span class="seatno">· seat ${seat}</span>`}
       </div>
@@ -220,23 +231,20 @@ function renderSeats(f) {
   }
 }
 
-function renderCentre(f) {
+function renderCentre(f, current) {
   const centre = $("#centre");
   if (f.phase === "showdown") {
     centre.innerHTML = showdownHtml(f);
+    if (current) announce(f);
     return;
   }
-  const current = STAGES.indexOf(f.lance === "punto" ? "juego" : stageOf(f));
+  const now = STAGES.indexOf(currentStage(f));
   const lances = STAGES.map((stage, i) => {
-    let label = stage;
-    if (stage === "mus" && f.phase === "discard") label = "discard";
-    if (stage === "juego" && (f.lance === "punto" || (f.declared.juego && !f.declared.juego.some(Boolean)))) {
-      label = "punto";
-    }
     const pot = stage === "juego" ? f.pots.juego ?? f.pots.punto : f.pots[stage];
-    const cls = i === current ? "now" : i < current ? "done" : "";
-    return `<div class="lance ${cls}"><span>${label}</span><span class="pot">${pot ? `+${pot}` : ""}</span></div>`;
+    const cls = i === now ? "now" : i < now ? "done" : "";
+    return `<div class="lance ${cls}"><span>${stageLabel(f, stage)}</span><span class="pot">${pot ? `+${pot}` : ""}</span></div>`;
   }).join("");
+  if (current) announce(f);
 
   let bet = "";
   if (f.bet) {
@@ -247,11 +255,54 @@ function renderCentre(f) {
           · rejecting gives ${f.bet.standing}</div>`;
   }
   let status = "";
-  if (f.turn !== null) {
+  if (f.turn !== null && current) {
     const who = f.turn === 0 && state.mode === "play" ? "Your turn" : `${esc(shortName(f.turn))} to act`;
     status = `<div>${who}</div>`;
   }
   centre.innerHTML = `<div class="lances">${lances}</div>${bet}${status}`;
+}
+
+// The moves of the lance being shown, for the speech bubbles. Discards are logged
+// in the mus lance, but they and the talk of mus are told apart.
+function sayings(log, view) {
+  const stage = stageOf(view);
+  const discarding = view.phase === "discard";
+  let start = log.length;
+  while (start > 0 && log[start - 1].lance === stage && (log[start - 1].kind === "discard") === discarding) start--;
+  return log.slice(start);
+}
+
+function currentStage(f) {
+  return f.lance === "punto" ? "juego" : stageOf(f);
+}
+
+function stageLabel(f, stage = currentStage(f)) {
+  if (stage === "mus" && f.phase === "discard") return "discard";
+  if (stage === "juego" && (f.lance === "punto" || (f.declared.juego && !f.declared.juego.some(Boolean)))) {
+    return "punto";
+  }
+  return stage;
+}
+
+// A banner across the table each time the lance changes, so it is not missed.
+function announce(f) {
+  const label = f.phase !== "showdown" ? stageLabel(f) : f.winner !== null ? winnerText(f) : "Showdown";
+  const key = `${f.hand}|${label}`;
+  if (key === state.announced) return;
+  state.announced = key;
+  state.announcedAt = performance.now();
+  state.announcedFor = ANNOUNCE_MS / state.speed;
+  const banner = $("#announce");
+  banner.innerHTML = `<small>Hand ${f.hand + 1}</small><strong>${esc(label)}</strong>`;
+  banner.style.animationDuration = `${state.announcedFor}ms`;
+  banner.classList.remove("show");
+  void banner.offsetWidth; // restarts the animation
+  banner.classList.add("show");
+}
+
+function winnerText(f) {
+  if (state.mode === "play") return f.winner === 0 ? "You win!" : "You lose";
+  return `Pair ${f.winner} wins`;
 }
 
 function showdownHtml(f) {
@@ -266,11 +317,7 @@ function showdownHtml(f) {
     return `<tr><td><span class="dot" ${pairStyle(pair)}></span>${lance}</td><td>+${stones}</td></tr>`;
   }).join("");
   const scores = `${f.scores[0]} – ${f.scores[1]}`;
-  let winner = "";
-  if (f.winner !== null) {
-    const text = state.mode === "play" ? (f.winner === 0 ? "You win!" : "You lose") : `Pair ${f.winner} wins`;
-    winner = `<p class="winner">${text}</p>`;
-  }
+  const winner = f.winner !== null ? `<p class="winner">${winnerText(f)}</p>` : "";
   return `<div class="showdown">
     <h3>Hand ${f.hand + 1} scored</h3>
     <table>${rows || `<tr><td colspan="2">Nothing scored</td></tr>`}
@@ -291,6 +338,32 @@ function renderScore(f) {
   $("#score").innerHTML = `
     <div class="meta">Hand ${f.hand + 1} · ${esc(config.kings)} · to ${target} · seed ${seed}</div>
     ${pairs}`;
+}
+
+// What each pair took in each hand played so far, up to the frame given,
+// worked out from the score at each showdown.
+function renderHands(upto) {
+  const frames = state.game.frames;
+  const rows = [];
+  let before = [0, 0];
+  for (let i = 0; i <= upto; i++) {
+    const f = frames[i];
+    if (f.phase !== "showdown") continue;
+    const gains = [0, 1].map((pair) => f.scores[pair] - before[pair]);
+    const best = gains[0] === gains[1] ? null : gains[0] > gains[1] ? 0 : 1;
+    const cells = gains.map((g, pair) =>
+      `<td class="${pair === best ? "best" : ""}" ${pairStyle(pair)}>${g ? `+${g}` : "–"}</td>`).join("");
+    const latest = i === upto ? ' class="latest"' : "";
+    rows.push(`<tr${latest}><th scope="row">${f.hand + 1}</th>${cells}<td class="sum">${f.scores[0]} – ${f.scores[1]}</td></tr>`);
+    before = f.scores;
+  }
+  $("#hands").hidden = rows.length === 0;
+  const dot = (pair) => `<span class="dot" ${pairStyle(pair)}></span>`;
+  const short = (pair) => (state.mode === "play" ? (pair === 0 ? "Us" : "Them") : `Pair ${pair}`);
+  $("#hands-table").innerHTML = `<thead><tr><th>Hand</th><th>${dot(0)}${short(0)}</th>
+    <th>${dot(1)}${short(1)}</th><th class="sum">Score</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+  const box = $(".hands");
+  box.scrollTop = box.scrollHeight;
 }
 
 function renderLog(f) {
@@ -328,7 +401,7 @@ function renderControls() {
 function speedSelect() {
   const options = [0.5, 1, 2, 4].map((s) =>
     `<option value="${s}" ${s === state.speed ? "selected" : ""}>${s}×</option>`).join("");
-  return `<label class="group" title="Speed"><select data-speed aria-label="Speed">${options}</select></label>`;
+  return `<label class="group speed">Speed <select data-speed>${options}</select></label>`;
 }
 
 function renderTimeline(controls) {
@@ -391,22 +464,40 @@ function actionButtons(f) {
     return `<span class="status">Pick the cards to throw away</span>
       <button class="primary" data-discard ${n ? "" : "disabled"}>Discard ${n || ""}</button>`;
   }
+  // The answers look alike; a bet is coloured like the bubble it puts on the table.
   const buttons = [];
   for (const kind of ["mus", "no mus", "paso", "quiero", "no quiero"]) {
     if (kinds.has(kind)) {
-      buttons.push(`<button ${kind === "mus" || kind === "quiero" ? 'class="primary"' : ""}
-        data-act="${kind}">${kind[0].toUpperCase()}${kind.slice(1)}</button>`);
+      buttons.push(`<button data-act="${kind}">${kind[0].toUpperCase()}${kind.slice(1)}</button>`);
     }
   }
   const stones = state.legal.filter((a) => a.action === "envido").map((a) => a.stones);
   if (stones.length) {
     const min = Math.min(...stones);
     const max = Math.max(...stones);
-    buttons.push(`<span class="group"><button data-envido>${f.bet ? "Raise" : "Envido"}</button>
-      <input type="number" data-stones min="${min}" max="${max}" value="${min}" aria-label="Stones"></span>`);
+    buttons.push(`<span class="stake" role="group" aria-label="${f.bet ? "Raise" : "Envido"}">
+      <button data-step="-1" aria-label="Fewer stones">−</button>
+      <input type="number" data-stones min="${min}" max="${max}" value="${min}" aria-label="Stones">
+      <button data-step="1" aria-label="More stones">+</button>
+      <button class="bet" data-envido>${envidoLabel(f, min)}</button>
+    </span>`);
   }
-  if (kinds.has("ordago")) buttons.push(`<button data-act="ordago">Órdago</button>`);
-  return buttons.join("");
+  if (kinds.has("ordago")) buttons.push(`<button class="ordago" data-act="ordago">Órdago</button>`);
+  const lance = esc(stageLabel(f));
+  return `<span class="status">Your move · <strong>${lance}</strong></span>
+    <div class="actions">${buttons.join("")}</div>`;
+}
+
+function envidoLabel(f, stones) {
+  if (!f.bet) return `Envido ${stones}`;
+  return `Raise ${stones} <small>to ${f.bet.stake + stones}</small>`;
+}
+
+function setStake(stones) {
+  const input = $("[data-stones]");
+  const value = Math.max(Number(input.min), Math.min(Number(input.max), stones));
+  if (Number.isFinite(value)) input.value = value;
+  $("[data-envido]").innerHTML = envidoLabel(frame(), Number(input.value));
 }
 
 // Moving through a game
@@ -417,9 +508,34 @@ function stop() {
   state.playing = false;
 }
 
-function show(index) {
+// Playing on, a frame that ends a lance or a hand is first shown as closing it.
+function show(index, playing = false) {
   state.index = Math.max(0, Math.min(index, state.game.frames.length - 1));
+  state.closing = playing && endsStage(state.index);
   render();
+}
+
+function endsStage(index) {
+  const frames = state.game.frames;
+  const f = frames[index];
+  if (index === 0 || !f.last) return false;
+  return f.phase === "showdown" || stageLabel(f) !== stageLabel(frames[index - 1]);
+}
+
+function open() {
+  state.closing = false;
+  if (atHeldShowdown()) {
+    state.hold = true;
+    render();
+    return;
+  }
+  render();
+  schedule(frame().phase === "showdown" ? SHOWDOWN_MS : STEP_MS);
+}
+
+// In play, the game stops at each showdown but the last until the person goes on.
+function atHeldShowdown() {
+  return state.mode === "play" && !state.closing && frame().phase === "showdown" && state.index < state.target;
 }
 
 // Back: to the deal of this hand, or of the one before if already there.
@@ -436,31 +552,45 @@ function jumpHand(from, direction) {
   return i;
 }
 
+// The next step waits for a lance banner still showing.
+function schedule(ms) {
+  const banner = state.announcedFor - (performance.now() - state.announcedAt);
+  timer = setTimeout(tick, Math.max(ms / state.speed, banner));
+}
+
 function tick() {
   const frames = state.game.frames;
   if (state.mode !== "play") {
+    // The last frame, a showdown, is closed and opened like any other.
+    if (state.playing && state.closing) {
+      open();
+      return;
+    }
     if (!state.playing || state.index >= frames.length - 1) {
       stop();
       render();
       return;
     }
-    show(state.index + 1);
-    const wait = frame().phase === "showdown" ? SHOWDOWN_MS : STEP_MS;
-    timer = setTimeout(tick, wait / state.speed);
+    show(state.index + 1, true);
+    const wait = frame().phase === "showdown" && !state.closing ? SHOWDOWN_MS : STEP_MS;
+    schedule(wait);
+    return;
+  }
+  if (state.closing) {
+    open();
     return;
   }
   if (state.hold || state.index >= state.target) {
     render();
     return;
   }
-  show(state.index + 1);
-  const f = frame();
-  if (f.phase === "showdown" && state.index < state.target) {
+  show(state.index + 1, true);
+  if (atHeldShowdown()) {
     state.hold = true;
     render();
     return;
   }
-  timer = setTimeout(tick, STEP_MS / state.speed);
+  schedule(STEP_MS);
 }
 
 // Talking to the server
@@ -497,6 +627,7 @@ function load(game, mode) {
   state.game = game;
   state.index = 0;
   state.hold = false;
+  state.announced = null;
   state.selected.clear();
   state.legal = game.legal || [];
   $("#controls").innerHTML = "";
@@ -504,7 +635,7 @@ function load(game, mode) {
   if (mode === "play") {
     state.target = game.frames.length - 1;
     render();
-    timer = setTimeout(tick, STEP_MS / state.speed);
+    schedule(STEP_MS);
   } else {
     render();
   }
@@ -525,13 +656,13 @@ async function send(action) {
     state.busy = false;
   }
   // The person's own move is shown at once; the agents' answers one by one.
-  show(state.index + 1);
-  if (frame().phase === "showdown" && state.index < state.target) {
+  show(state.index + 1, true);
+  if (atHeldShowdown()) {
     state.hold = true;
     render();
     return;
   }
-  timer = setTimeout(tick, STEP_MS / state.speed);
+  schedule(STEP_MS);
 }
 
 function download() {
@@ -572,7 +703,7 @@ async function start() {
     const game = await api("/api/watch", values);
     load(game, "watch");
     state.playing = true;
-    timer = setTimeout(tick, STEP_MS / state.speed);
+    schedule(STEP_MS);
   }
 }
 
@@ -635,7 +766,10 @@ async function setup() {
           return;
         }
       } else if (d.go === "back") show(state.index - 1);
-      else if (d.go === "forward") show(state.index + 1);
+      else if (d.go === "forward") {
+        if (state.closing) state.closing = false;
+        else show(state.index + 1);
+      }
       else if (d.go === "hand-back") show(jumpHand(state.index, -1));
       else if (d.go === "hand-forward") show(jumpHand(state.index, 1));
       render();
@@ -657,6 +791,8 @@ async function setup() {
       show(i);
     } else if (d.act) {
       guarded(() => send({ action: d.act }));
+    } else if (d.step) {
+      setStake(Number($("[data-stones]", controls).value) + Number(d.step));
     } else if (d.envido !== undefined) {
       const input = $("[data-stones]", controls);
       const stones = Number(input.value);
@@ -679,6 +815,8 @@ async function setup() {
     if (event.target.matches("[data-scrub]")) {
       stop();
       show(Number(event.target.value));
+    } else if (event.target.matches("[data-stones]")) {
+      $("[data-envido]").innerHTML = envidoLabel(frame(), Number(event.target.value) || 0);
     }
   });
   controls.addEventListener("change", (event) => {
