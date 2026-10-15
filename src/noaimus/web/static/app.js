@@ -533,13 +533,14 @@ function schedule(ms) {
 function tick() {
   const frames = state.game.frames;
   if (state.mode !== "play") {
+    // The last frame, a showdown, is closed and opened like any other.
+    if (state.playing && state.closing) {
+      open();
+      return;
+    }
     if (!state.playing || state.index >= frames.length - 1) {
       stop();
       render();
-      return;
-    }
-    if (state.closing) {
-      open();
       return;
     }
     show(state.index + 1, true);
