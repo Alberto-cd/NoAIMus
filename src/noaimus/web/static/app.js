@@ -37,6 +37,7 @@ const state = {
   busy: false,
   announced: null, // the hand and lance last announced on the table
   announcedAt: 0, // when it was announced, in performance.now() time
+  closing: false, // the frame shown ends a lance, and the next is not yet announced
 };
 let timer = null;
 
@@ -166,15 +167,17 @@ function render() {
     renderControls();
     return;
   }
-  renderSeats(f);
-  renderCentre(f);
+  // A move that ends a lance is shown with the lance it ended, before the next one is announced.
+  const view = state.closing ? state.game.frames[state.index - 1] : f;
+  renderSeats(f, view);
+  renderCentre(view, !state.closing);
   renderScore(f);
   renderLog(f);
   renderControls();
 }
 
-function renderSeats(f) {
-  const stage = stageOf(f);
+function renderSeats(f, view) {
+  const said = sayings(f.log, view);
   const showdown = f.phase === "showdown";
   const picking = isMyTurn() && f.phase === "discard";
   f.hands.forEach((hand, seat) => {
@@ -197,7 +200,7 @@ function renderSeats(f) {
     }).join("");
 
     let bubble = "";
-    const latest = showdown ? null : [...f.log].reverse().find((m) => m.seat === seat && m.lance === stage);
+    const latest = showdown ? null : said.findLast((m) => m.seat === seat);
     if (latest) {
       const kind = latest.kind === "ordago" ? " ordago" : latest.kind === "envido" ? " bet" : "";
       const fresh = f.last && f.last.seat === seat ? " fresh" : "";
@@ -224,19 +227,19 @@ function renderSeats(f) {
   }
 }
 
-function renderCentre(f) {
+function renderCentre(f, current) {
   const centre = $("#centre");
   if (f.phase === "showdown") {
     centre.innerHTML = showdownHtml(f);
     return;
   }
-  const current = STAGES.indexOf(f.lance === "punto" ? "juego" : stageOf(f));
+  const now = STAGES.indexOf(currentStage(f));
   const lances = STAGES.map((stage, i) => {
     const pot = stage === "juego" ? f.pots.juego ?? f.pots.punto : f.pots[stage];
-    const cls = i === current ? "now" : i < current ? "done" : "";
+    const cls = i === now ? "now" : i < now ? "done" : "";
     return `<div class="lance ${cls}"><span>${stageLabel(f, stage)}</span><span class="pot">${pot ? `+${pot}` : ""}</span></div>`;
   }).join("");
-  announce(f, stageLabel(f, STAGES[current]));
+  if (current) announce(f);
 
   let bet = "";
   if (f.bet) {
@@ -247,14 +250,28 @@ function renderCentre(f) {
           · rejecting gives ${f.bet.standing}</div>`;
   }
   let status = "";
-  if (f.turn !== null) {
+  if (f.turn !== null && current) {
     const who = f.turn === 0 && state.mode === "play" ? "Your turn" : `${esc(shortName(f.turn))} to act`;
     status = `<div>${who}</div>`;
   }
   centre.innerHTML = `<div class="lances">${lances}</div>${bet}${status}`;
 }
 
-function stageLabel(f, stage) {
+// The moves of the lance being shown, for the speech bubbles. Discards are logged
+// in the mus lance, but they and the talk of mus are told apart.
+function sayings(log, view) {
+  const stage = stageOf(view);
+  const discarding = view.phase === "discard";
+  let start = log.length;
+  while (start > 0 && log[start - 1].lance === stage && (log[start - 1].kind === "discard") === discarding) start--;
+  return log.slice(start);
+}
+
+function currentStage(f) {
+  return f.lance === "punto" ? "juego" : stageOf(f);
+}
+
+function stageLabel(f, stage = currentStage(f)) {
   if (stage === "mus" && f.phase === "discard") return "discard";
   if (stage === "juego" && (f.lance === "punto" || (f.declared.juego && !f.declared.juego.some(Boolean)))) {
     return "punto";
@@ -263,7 +280,8 @@ function stageLabel(f, stage) {
 }
 
 // A banner across the table each time the lance changes, so it is not missed.
-function announce(f, label) {
+function announce(f) {
+  const label = stageLabel(f);
   const key = `${f.hand}|${label}`;
   if (key === state.announced) return;
   state.announced = key;
@@ -438,9 +456,24 @@ function stop() {
   state.playing = false;
 }
 
-function show(index) {
+// Playing on, a frame that ends a lance is first shown as closing it.
+function show(index, playing = false) {
   state.index = Math.max(0, Math.min(index, state.game.frames.length - 1));
+  state.closing = playing && endsLance(state.index);
   render();
+}
+
+function endsLance(index) {
+  const frames = state.game.frames;
+  const f = frames[index];
+  if (index === 0 || !f.last || f.phase === "showdown") return false;
+  return stageLabel(f) !== stageLabel(frames[index - 1]);
+}
+
+function open() {
+  state.closing = false;
+  render();
+  schedule(STEP_MS);
 }
 
 // Back: to the deal of this hand, or of the one before if already there.
@@ -471,16 +504,24 @@ function tick() {
       render();
       return;
     }
-    show(state.index + 1);
+    if (state.closing) {
+      open();
+      return;
+    }
+    show(state.index + 1, true);
     const wait = frame().phase === "showdown" ? SHOWDOWN_MS : STEP_MS;
     schedule(wait);
+    return;
+  }
+  if (state.closing) {
+    open();
     return;
   }
   if (state.hold || state.index >= state.target) {
     render();
     return;
   }
-  show(state.index + 1);
+  show(state.index + 1, true);
   const f = frame();
   if (f.phase === "showdown" && state.index < state.target) {
     state.hold = true;
@@ -553,7 +594,7 @@ async function send(action) {
     state.busy = false;
   }
   // The person's own move is shown at once; the agents' answers one by one.
-  show(state.index + 1);
+  show(state.index + 1, true);
   if (frame().phase === "showdown" && state.index < state.target) {
     state.hold = true;
     render();
@@ -663,7 +704,10 @@ async function setup() {
           return;
         }
       } else if (d.go === "back") show(state.index - 1);
-      else if (d.go === "forward") show(state.index + 1);
+      else if (d.go === "forward") {
+        if (state.closing) state.closing = false;
+        else show(state.index + 1);
+      }
       else if (d.go === "hand-back") show(jumpHand(state.index, -1));
       else if (d.go === "hand-forward") show(jumpHand(state.index, 1));
       render();
