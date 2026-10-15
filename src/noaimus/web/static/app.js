@@ -184,7 +184,6 @@ function renderSeats(f, view) {
     const el = $(`.seat[data-pos="${POSITIONS[seat]}"]`);
     el.classList.toggle("turn", f.turn === seat);
     const chips = [];
-    if (f.mano === seat) chips.push(`<span class="badge">Mano</span>`);
     for (const lance of ["pares", "juego"]) {
       const declared = f.declared[lance];
       if (declared) {
@@ -208,6 +207,7 @@ function renderSeats(f, view) {
     }
     el.innerHTML = `<div class="say">${bubble}</div>
       <div class="plate" ${pairStyle(pairOf(seat))}>
+        ${f.mano === seat ? `<span class="mano" title="Mano" role="img" aria-label="Mano">M</span>` : ""}
         <span class="name">${esc(seatName(seat))}</span>
         ${state.mode === "play" ? "" : `<span class="seatno">· seat ${seat}</span>`}
       </div>

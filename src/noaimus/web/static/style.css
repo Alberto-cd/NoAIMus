@@ -196,6 +196,21 @@ button:disabled { opacity: 0.45; cursor: default; }
 .plate .name { font-weight: 600; }
 .plate .seatno { opacity: 0.7; }
 
+/* The mano's token, like a dealer button on the plate */
+.mano {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: -6px 2px -6px -14px;
+  border-radius: 50%;
+  background: #fbf6ea;
+  border: 3px solid var(--gold);
+  color: #1d2a22;
+  font: 800 13px Georgia, serif;
+  box-shadow: 0 2px 6px #0006;
+}
+
 .badge {
   font-size: 10px;
   font-weight: 700;
