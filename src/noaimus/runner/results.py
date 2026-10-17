@@ -23,7 +23,16 @@ _VERSION = 1
 
 
 def tournament_to_json(tournament: Tournament) -> str:
-    data = {
+    return json.dumps(encode_tournament(tournament), ensure_ascii=False)
+
+
+def tournament_from_json(text: str) -> Tournament:
+    return decode_tournament(json.loads(text))
+
+
+def encode_tournament(tournament: Tournament) -> dict[str, Any]:
+    """The tournament as a JSON object."""
+    return {
         "version": _VERSION,
         "config": encode_config(tournament.config),
         "seed": tournament.seed,
@@ -45,11 +54,9 @@ def tournament_to_json(tournament: Tournament) -> str:
             for pairing in tournament.pairings
         ],
     }
-    return json.dumps(data, ensure_ascii=False)
 
 
-def tournament_from_json(text: str) -> Tournament:
-    data = json.loads(text)
+def decode_tournament(data: dict[str, Any]) -> Tournament:
     if data["version"] != _VERSION:
         raise ValueError(f"unknown tournament version {data['version']}")
     return Tournament(
