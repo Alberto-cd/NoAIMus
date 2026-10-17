@@ -3,6 +3,7 @@
 import argparse
 import random
 from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 
 from noaimus.agents import AGENTS, HumanAgent
@@ -19,7 +20,9 @@ from noaimus.runner.game import GameRecord, agent_seeds, play_game, play_out, re
 from noaimus.runner.log import load, save
 from noaimus.runner.report import report
 from noaimus.runner.results import load_tournament, save_tournament
+from noaimus.runner.runs import REFERENCE, EvaluationSettings, Trial
 from noaimus.runner.tournament import Team, play_tournament
+from noaimus.training import TuningSettings, tune
 from noaimus.web import serve
 
 
@@ -69,7 +72,71 @@ def main(argv: Sequence[str] | None = None) -> None:
         "both if only one is given (default: expert)",
     )
 
-    for command in (play, compare, watch):
+    tuning = commands.add_parser(
+        "tune", help="tune the hand-strength agent's thresholds, logging the run"
+    )
+    tuning.add_argument("log", type=Path, help="file to log the run to")
+    defaults = TuningSettings()
+    tuning.add_argument(
+        "--trials", type=int, default=defaults.trials, help="default: %(default)s"
+    )
+    tuning.add_argument(
+        "--deals",
+        type=int,
+        default=defaults.deals,
+        help="deals per trial, each played twice (default: %(default)s)",
+    )
+    tuning.add_argument(
+        "--opponents",
+        nargs="+",
+        choices=AGENTS,
+        default=list(defaults.opponents),
+        metavar="AGENT",
+        help="the agents to tune against (default: %(default)s)",
+    )
+    tuning.add_argument(
+        "--step-size",
+        type=float,
+        default=defaults.step_size,
+        help="how far each trial moves the thresholds (default: %(default)s)",
+    )
+    tuning.add_argument(
+        "--checkpoint-every",
+        type=int,
+        default=defaults.checkpoint_every,
+        metavar="TRIALS",
+        help="default: %(default)s",
+    )
+    tuning.add_argument(
+        "--evaluate-every",
+        type=int,
+        default=defaults.evaluate_every,
+        metavar="CHECKPOINTS",
+        help="default: %(default)s",
+    )
+    reference = EvaluationSettings()
+    tuning.add_argument(
+        "--evaluation-opponents",
+        nargs="+",
+        choices=AGENTS,
+        default=list(REFERENCE),
+        metavar="AGENT",
+        help="the reference opponents of the evaluations (default: all)",
+    )
+    tuning.add_argument(
+        "--evaluation-deals",
+        type=int,
+        default=reference.deals,
+        help="deals per evaluation, each played twice (default: %(default)s)",
+    )
+    tuning.add_argument(
+        "--evaluation-seed",
+        type=int,
+        default=reference.seed,
+        help="the same for every run that is to be compared (default: %(default)s)",
+    )
+
+    for command in (play, compare, watch, tuning):
         command.add_argument("--kings", choices=("8", "4"), default="8")
         command.add_argument("--target", type=int, choices=(30, 40), default=40)
         command.add_argument("--seed", type=int, help="drawn at random if not given")
@@ -113,6 +180,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             save_tournament(tournament, args.save)
             print(f"\nSaved to {args.save}.")
         return
+    if args.command == "tune":
+        tune_agent(args, config, seed, parser)
+        return
     if args.command == "watch":
         if len(args.agents) > 2:
             parser.error("a game is watched between at most two agents")
@@ -135,6 +205,52 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.log is not None:
         save(record, args.log)
         print(f"Saved to {args.log}.")
+
+
+def tune_agent(
+    args: argparse.Namespace,
+    config: GameConfig,
+    seed: int,
+    parser: argparse.ArgumentParser,
+) -> None:
+    if args.log.exists():
+        parser.error(f"{args.log} already exists")
+    try:
+        settings = TuningSettings(
+            trials=args.trials,
+            deals=args.deals,
+            opponents=tuple(dict.fromkeys(args.opponents)),
+            step_size=args.step_size,
+            checkpoint_every=args.checkpoint_every,
+            evaluate_every=args.evaluate_every,
+        )
+        evaluation = EvaluationSettings(
+            opponents=tuple(dict.fromkeys(args.evaluation_opponents)),
+            deals=args.evaluation_deals,
+            seed=args.evaluation_seed,
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    print(f"Seed {seed}. Logging to {args.log}.")
+
+    def on_trial(trial: Trial) -> None:
+        kept = "kept" if trial.accepted else "    "
+        print(f"  trial {trial.step:>4}  {trial.fitness:+.3f} stones/hand  {kept}")
+
+    try:
+        best = tune(
+            args.log,
+            settings,
+            config,
+            seed=seed,
+            evaluation=evaluation,
+            on_trial=on_trial,
+        )
+    except KeyboardInterrupt:
+        print("\nStopped. The log holds the run up to here.")
+        return
+    thresholds = ", ".join(f"{k} {v:.3f}" for k, v in asdict(best).items())
+    print(f"Best thresholds: {thresholds}.")
 
 
 def print_replay(record: GameRecord) -> None:
