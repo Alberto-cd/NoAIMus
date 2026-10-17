@@ -89,6 +89,12 @@ uv run noaimus tournament --seed 1 --save results.json
 uv run noaimus report results.json
 ```
 
+Tune the hand-strength agent's thresholds, logging the run as it goes. The log holds every trial, checkpoint and evaluation; see [docs/STRATEGIES.md](docs/STRATEGIES.md#run-logs):
+
+```sh
+uv run noaimus tune runs/hand-strength.jsonl --trials 100 --seed 1
+```
+
 To set up a development environment, see [CONTRIBUTING.md](CONTRIBUTING.md#setup).
 
 ## License

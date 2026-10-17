@@ -1,12 +1,14 @@
 """Agents: map an observation and a set of legal actions to an action."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from noaimus.agents.baselines import (
     Distribution,
     HandStrengthAgent,
     PassiveAgent,
     RandomAgent,
+    Thresholds,
     exponential,
     uniform,
 )
@@ -25,8 +27,17 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "expert": lambda seed: ExpertAgent(),
 }
 
+# The agents that take parameters, which a tuning run searches over and a
+# checkpoint records. Each builds, from the parameters, an agent from a seed.
+PARAMETRISED: dict[str, Callable[[Mapping[str, Any]], Callable[[int], Agent]]] = {
+    "hand-strength": lambda params: (
+        lambda seed: HandStrengthAgent(Thresholds(**params))
+    ),
+}
+
 __all__ = [
     "AGENTS",
+    "PARAMETRISED",
     "Distribution",
     "ExpertAgent",
     "HandStrengthAgent",
@@ -34,6 +45,7 @@ __all__ = [
     "Odds",
     "PassiveAgent",
     "RandomAgent",
+    "Thresholds",
     "exponential",
     "odds",
     "parse_action",
