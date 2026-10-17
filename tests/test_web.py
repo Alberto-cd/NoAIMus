@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from noaimus.agents import PassiveAgent, RandomAgent
-from noaimus.engine import GameConfig
+from noaimus.engine import Envido, GameConfig, NoMus
 from noaimus.env import Agent, Environment
 from noaimus.runner import play_game, to_json
 from noaimus.runner.cli import main
@@ -55,6 +55,18 @@ def test_a_showdown_shows_the_hands_that_were_scored() -> None:
             assert frame["hands"] == table.frames[i - 1]["hands"]
             assert frame["log"][-1]["seat"] == frame["last"]["seat"]
             assert sum(a["stones"] for a in frame["awards"]) > 0
+
+
+def test_a_raise_is_told_as_one() -> None:
+    table = Table(Environment(GameConfig(), 0))
+    table.step(NoMus())
+    table.step(Envido(2))
+    table.step(Envido(3))
+    assert [move["text"] for move in table.frames[-1]["log"]] == [
+        "no mus",
+        "envido 2",
+        "3 más (to 5)",
+    ]
 
 
 def test_a_viewer_sees_no_hand_but_their_own_until_the_showdown() -> None:

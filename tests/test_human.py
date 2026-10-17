@@ -82,6 +82,19 @@ def test_the_person_is_shown_their_hand_and_what_the_others_did() -> None:
     assert "A A" not in text
 
 
+def test_a_raise_is_shown_as_one() -> None:
+    environment = table(*STANDARD, mano=3)
+    environment.step(NoMus())
+    environment.step(Envido(2))
+    environment.step(Envido(3))
+    shown: list[str] = []
+    agent = HumanAgent(answers("quiero"), shown.append)
+    agent.act(environment.observation())
+    text = "\n".join(shown)
+    assert "your partner: envido 2" in text
+    assert "opponent 0: 3 más (to 5)" in text
+
+
 def test_a_person_plays_a_whole_game() -> None:
     def ask(prompt: str) -> str:
         if prompt.startswith("mus"):

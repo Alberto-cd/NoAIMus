@@ -227,9 +227,8 @@ class _Narrator:
             ]
         where = observation.lance.value if observation.lance else "mus"
         hand = hand_text(observation.hand)
-        lines.append(
-            f"  {where:<7} seat {observation.seat} [{hand:<11}] {action_text(action)}"
-        )
+        said = action_text(action, observation.bet.stake if observation.bet else 0)
+        lines.append(f"  {where:<7} seat {observation.seat} [{hand:<11}] {said}")
         for summary in self._environment.summaries[self._hands_over :]:
             awards = ", ".join(award_text(award) for award in summary.awards)
             lines.append(f"  {awards}. Score {summary.scores[0]}-{summary.scores[1]}")
