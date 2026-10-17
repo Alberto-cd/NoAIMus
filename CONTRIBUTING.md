@@ -1,20 +1,49 @@
 # Contributing
 
-NoAIMus is at the design stage, so the most useful contributions right now are to the design itself: corrections to the rules, and input on the [open decisions](ROADMAP.md#open-decisions). Tooling-specific instructions (setup, test and lint commands) will be added here once the stack is chosen.
+NoAIMus is at an early stage, so the most useful contributions right now are to the design itself: corrections to the rules, and input on the [open decisions](ROADMAP.md#open-decisions).
+
+## Setup
+
+The project uses Python 3.12 and [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync                     # create .venv and install the dev tools
+uv run pre-commit install   # run the checks below on every commit
+```
+
+| Command | Does |
+| --- | --- |
+| `uv run pytest` | Runs the tests |
+| `uv run ruff check` | Lints |
+| `uv run ruff format` | Formats |
+| `uv run mypy` | Type-checks, in strict mode |
+
+CI runs the same four checks on every pull request.
+
+Code is formatted in the [Black](https://black.readthedocs.io/) style with its default line length of 88. The project formatter is `ruff format`, which reproduces Black's output, so editors set up with Black at its defaults produce the same result. Formatting is never discussed in review: run the formatter and commit what it produces.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `src/noaimus/engine/` | Rules engine. Standard library only. |
+| `src/noaimus/env/` | Agent interface, observation encoding, framework adapters |
+| `src/noaimus/agents/` | Strategies |
+| `src/noaimus/runner/` | Games, tournaments, logging |
+| `src/noaimus/web/` | Browser app for playing, watching and replaying. Standard library only. |
+| `tests/` | Tests |
 
 ## Principles
-
-These hold whatever the stack turns out to be.
 
 **The rules document is the specification.** [docs/RULES.md](docs/RULES.md) defines correct behaviour. If the engine and the document disagree, one of them has a bug; fix whichever is wrong, and never leave them out of step. A change to the rules changes the document and the engine together.
 
 **Every rule has a test.** Mus has many edge cases — ties by position, pares held by only one pair, the game ending mid-count. Each one needs a test that names the rule it checks.
 
-**The engine stays independent.** The rules engine must not depend on any RL or search framework. Framework code belongs in the wrapper layer described in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
+**The engine stays independent.** The rules engine must not depend on any RL or search framework, or on any other third-party package; a test enforces this. Framework code belongs in the wrapper layer described in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
 
 **Results are reproducible.** Anything random takes a seed. A reported result comes with the seed, the configuration and the number of games behind it.
 
-**Agents do not cheat.** An agent receives only the observation defined by the environment. It must not reach into the engine for hidden cards, even for convenience during development.
+**Agents do not cheat.** An agent receives only the observation defined by the environment. It must not reach into the engine for hidden cards, even for convenience during development. That covers the partner's cards as much as the opponents': the two agents of a pair are separate players, and must not share anything between them that the table could not see. Tests check that an observation holds no card but the player's own, and that the agents package does not import the game behind it.
 
 ## Branching
 
@@ -35,7 +64,7 @@ Nothing is committed directly to `main` or `develop`; changes arrive through a p
 
 Branch names are lowercase and hyphenated: `feature/hand-comparison`, `release/0.1.0`, `hotfix/0.1.1`.
 
-Releases are tagged on `main` as `v<version>` using [semantic versioning](https://semver.org/). Until milestone 1 is done, versions stay at `0.x`.
+Releases are tagged on `main` as `v<version>` using [semantic versioning](https://semver.org/). Versions stay at `0.x` until 1.0.0, which ships with milestone 9; the [release plan](ROADMAP.md#releases) maps each version to its milestones.
 
 A feature from start to finish:
 
@@ -67,6 +96,8 @@ docs: describe the bet response order
 | `test` | Adding or correcting tests |
 | `refactor` | A code change that neither fixes a bug nor adds a capability |
 | `perf` | A performance improvement |
+| `style` | Formatting only, with no change in behaviour |
+| `ci` | CI workflows and the checks they run |
 | `chore` | Tooling, dependencies, repository upkeep |
 
 A change that breaks existing behaviour or interfaces adds `!` after the type (`feat!:`) and explains the break in the commit body.

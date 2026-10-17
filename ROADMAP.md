@@ -1,54 +1,85 @@
 # Roadmap
 
-Milestones are in dependency order. None has been started.
+Milestones are in dependency order. Milestones 0 to 3 are done; the rest have not been started.
+
+## Releases
+
+Each release is cut from `develop` through a `release/<version>` branch and tagged on `main`, as described in [CONTRIBUTING.md](CONTRIBUTING.md). A release ships when its milestones meet their "done when" criteria. Fixes to a released version go out as patch releases (`0.x.y`).
+
+| Version | Milestones | What it delivers | Status |
+| --- | --- | --- | --- |
+| 0.1.0 | 0 to 3 | Rules engine, baseline agents, terminal and browser play, replays, and the tournament harness | Released |
+| 0.2.0 | 4 | Training and evaluation dashboard | Not started |
+| 0.3.0 | 5 | Tuned heuristic agent | Not started |
+| 0.4.0 | 6 | Search and game-theoretic agents | Not started |
+| 0.5.0 | 7 | Reinforcement learning agents | Not started |
+| 0.6.0 | 8 | Explanations in the browser app | Not started |
+| 1.0.0 | 9 | Full tournament and written analysis; agent interface and log format considered stable | Not started |
+| next minor | 10 | LAN multiplayer server | Not started |
+
+Milestone 10 does not depend on milestones 4 to 9, so it takes whichever minor version is next when it is finished, and the versions after it shift up by one.
 
 ## 0. Foundations
 
-- [ ] Choose the language and framework (see open decisions below)
-- [ ] Set up the repository: version control, project layout, tests, linting
-- [ ] Choose a license
+- [x] Choose the language and framework: Python 3.12, with a custom agent interface
+- [x] Set up the repository: version control, project layout, tests, linting
+- [x] Choose a license: MIT
 
 ## 1. Rules engine
 
-- [ ] Deck, card ranks and values for 8 reyes and 4 reyes
-- [ ] Hand comparison for grande, chica, pares, juego and punto, including ties by position
-- [ ] Mus phase: discards, redeal, reshuffle when the stock runs out
-- [ ] Betting rounds: envido, raises, órdago, accept, reject
-- [ ] Scoring in lance order, with the game ending as soon as the target is reached
-- [ ] Seeded, reproducible deals
-- [ ] Tests covering each rule in [docs/RULES.md](docs/RULES.md)
+- [x] Deck, card ranks and values for 8 reyes and 4 reyes
+- [x] Hand comparison for grande, chica, pares, juego and punto, including ties by position
+- [x] Mus phase: discards, redeal, reshuffle when the stock runs out
+- [x] Betting rounds: envido, raises, órdago, accept, reject
+- [x] Scoring in lance order, with the game ending as soon as the target is reached
+- [x] Seeded, reproducible deals
+- [x] Tests covering each rule in [docs/RULES.md](docs/RULES.md)
 
 **Done when:** complete games can be simulated from a seed and every rule has a test.
 
 ## 2. Environment and baselines
 
-- [ ] Agent interface: observations, legal-action mask, actions
-- [ ] Environment wrapper around the engine
-- [ ] Random, passive and hand-strength agents
-- [ ] Game log and replay
-- [ ] A way for a human to play against agents from the terminal
+- [x] Agent interface: observations, legal actions, actions
+- [x] Environment wrapper around the engine
+- [x] Random, passive and hand-strength agents
+- [x] Game log and replay
+- [x] A way for a human to play against agents from the terminal
+- [x] A browser app to play against agents, watch them and replay saved games
 
 **Done when:** four agents can play a full game through the public interface and the game can be replayed from its log.
 
 ## 3. Evaluation harness
 
-- [ ] Tournament runner with duplicate deals and seat swapping
-- [ ] Metrics: win rate with confidence intervals, stone difference, per-lance breakdown
-- [ ] Head-to-head matrix and ratings
-- [ ] Expert heuristic agent as the reference opponent
+- [x] Tournament runner with duplicate deals and seat swapping
+- [x] Metrics: win rate with confidence intervals, stone difference, per-lance breakdown
+- [x] Head-to-head matrix and ratings
+- [x] Expert heuristic agent as the reference opponent
 
 **Done when:** one command produces a comparison table for all existing agents.
 
-## 4. Optimization
+## 4. Training and evaluation dashboard
+
+Shows how agents improve while they train and how they compare once evaluated, so a run can be followed as it goes and compared with earlier runs afterwards. The tuning and training in milestones 5 and 7 report through it.
+
+- [ ] Run log: a file that a training run appends to as it goes, with its config, seed, steps, metrics and checkpoints
+- [ ] Evaluation during training: every few checkpoints, a fixed tournament against the reference opponents, on the same duplicate deals so curves from different runs can be compared
+- [ ] Dashboard page in the browser app that opens run logs and saved tournaments
+- [ ] Training curves: win rate with its confidence band and stones per hand against each reference opponent, by step and by time
+- [ ] Neural agents: loss, policy entropy and the other training statistics
+- [ ] Tuning: fitness per generation or trial, and how each parameter moves
+- [ ] Self-play: rating of each checkpoint against earlier ones, and which agents are in the opponent pool over time
+- [ ] Evaluation: ranking with intervals, the head-to-head matrix as a heatmap and the per-lance breakdown, for any saved tournament
+- [ ] Way of playing over training: how often an agent cuts mus, bets, raises and goes órdago in each lance, so changes in style show next to changes in strength
+- [ ] Comparing runs: curves from several runs or seeds on the same chart
+- [ ] Live updates while a run is in progress
+- [ ] From any checkpoint, open a sample of its games in the replay viewer
+
+**Done when:** a training run can be followed live in the browser app, and any saved run or tournament can be opened there and compared with others.
+
+## 5. Optimization
 
 - [ ] Parametrised heuristic agent
 - [ ] Evolutionary and/or Bayesian tuning against a mixed opponent pool
-
-## 5. Reinforcement learning
-
-- [ ] Observation encoding for neural agents
-- [ ] Self-play training loop
-- [ ] At least one agent that beats the expert heuristic
 
 ## 6. Game-theoretic and search
 
@@ -56,17 +87,52 @@ Milestones are in dependency order. None has been started.
 - [ ] Information-set MCTS agent
 - [ ] CFR on an abstracted or single-hand version of the game
 
-## 7. Analysis
+## 7. Reinforcement learning
+
+- [ ] Observation encoding for neural agents, with named features so attributions can be read by a human
+- [ ] Self-play training loop, with search agents in the opponent pool
+- [ ] At least one agent that beats the expert heuristic and the strongest search agent
+
+## 8. Explainability
+
+Shows why an agent makes each decision, so a human can learn to play mus from it. Explanations for neural agents are the priority.
+
+- [ ] Common explanation interface: each agent returns its decision together with an explanation
+- [ ] Heuristic agents: the rule that fired and the thresholds it compared against
+- [ ] Search agents: value and visit count per legal action, and the sampled hands behind them
+- [ ] Neural agents: feature attribution (integrated gradients, SHAP) over the observation encoding
+- [ ] Neural agents: counterfactuals, for example how the decision changes if one card is swapped
+- [ ] Neural agents: probes for concepts in the hidden layers, such as hand strength or the partner's likely hand
+- [ ] Faithfulness checks: explanations change when the weights are randomised, and removing the top-attributed features changes the decision
+- [ ] Robustness checks: explanations stay the same under changes that should not matter, such as changing card suits or swapping cards that are equivalent in 8 reyes (3 for a king, 2 for an ace)
+- [ ] Robustness checks: explanations agree across random seeds of the explanation method and across neural agents trained with different seeds
+- [ ] Explanation mode in the browser app: choose an agent and see its suggested move and explanation at every decision, while playing or replaying a game
+
+**Done when:** for any agent the player chooses, the browser app explains each of its decisions, and the explanations for neural agents pass the faithfulness and robustness checks.
+
+## 9. Analysis
 
 - [ ] Full tournament across every strategy
 - [ ] Written report: which strategies win, where, and why
 - [ ] Sensitivity of the results to the rule variant
 
+## 10. LAN multiplayer server
+
+Builds on the browser app from milestone 2 and does not depend on milestones 4 to 9, so it can be done at any point.
+
+- [ ] Server that hosts tables on the local network
+- [ ] Seats filled by any mix of humans and agents
+- [ ] Lobby: create a table, join it, choose a seat and the agents for empty seats
+- [ ] Hidden information enforced by the server: each client only receives its own observation
+- [ ] Reconnecting after a dropped connection
+- [ ] Every game saved in the existing log format, so it can be replayed
+
+**Done when:** four people on different machines on the same network can play a game together, or with agents in the empty seats.
+
 ## Later, if worthwhile
 
 - Señas as a communication channel between partners
 - Mixed-pair experiments: how well each strategy plays with an unfamiliar partner
-- A graphical interface for playing against the agents
 
 ## Open decisions
 
@@ -74,10 +140,5 @@ These block or shape the milestones above. The reasoning behind each is in [docs
 
 | Decision | Blocks |
 | --- | --- |
-| Language and framework | Milestone 0 |
-| License | Milestone 0 |
-| Bet response order | Milestone 1 |
-| Raise sizes | Milestone 2 |
-| Observation encoding | Milestone 2 |
-| Engine performance approach | Milestone 5 |
+| Engine performance approach | Milestones 6 and 7 |
 | Whether to model señas | Nothing yet |

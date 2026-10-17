@@ -6,7 +6,7 @@ The name is a pun on *"no hay mus"*, the call that ends the card-swapping and st
 
 NoAIMus is a simulation environment for the Spanish card game **mus**, built to pit different playing strategies against each other and measure which ones play best.
 
-> **Status: design stage.** There is no code yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
+> **Status: early development.** The rules engine, the agent interface and the rule-based baseline agents are implemented; a person can play against them from the terminal, and a tournament compares them with each other. There is no trained agent yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
 
 ## What this project is
 
@@ -31,14 +31,14 @@ Where a strategy needs training, the repo will include the training code and the
 
 ## Rule variants
 
-The environment will support the common variants through configuration:
+The environment supports the common variants through configuration:
 
 | Option | Values | Default |
 | --- | --- | --- |
 | Kings | 8 reyes (3s count as kings, 2s as aces) or 4 reyes | 8 reyes |
 | Game target | 30 or 40 stones | 40 |
 
-See [docs/RULES.md](docs/RULES.md) for the full rules as the environment will implement them.
+See [docs/RULES.md](docs/RULES.md) for the full rules as the environment implements them.
 
 ## Documentation
 
@@ -52,8 +52,45 @@ See [docs/RULES.md](docs/RULES.md) for the full rules as the environment will im
 
 ## Getting started
 
-Installation and usage instructions will be added with the first working version of the environment (milestone 1 in the [roadmap](ROADMAP.md)).
+With [uv](https://docs.astral.sh/uv/) installed, play a game against the baseline agents, then look back at it with every hand face up:
+
+```sh
+uv run noaimus play --log game.json
+uv run noaimus replay game.json
+```
+
+Watch two agents play each other, one decision at a time and with every hand face up. Enter moves on to the next decision:
+
+```sh
+uv run noaimus watch --agents expert hand-strength --seed 1
+```
+
+Or do all of this in the browser, on a table with the cards drawn. `serve` opens a page where you can play against agents, watch them play each other at the speed you choose, and step back and forth through a saved game:
+
+```sh
+uv run noaimus serve
+```
+
+Agents play each other through `play_game`. The seed fixes every deal:
+
+```python
+from noaimus.agents import HandStrengthAgent, RandomAgent
+from noaimus.runner import play_game
+
+agents = [HandStrengthAgent(), RandomAgent(1), HandStrengthAgent(), RandomAgent(2)]
+record = play_game(agents, seed=1)
+print(f"pair {record.winner} wins {record.scores[0]}-{record.scores[1]}")
+```
+
+Compare every agent with every other. The tables that come out are explained in [docs/STRATEGIES.md](docs/STRATEGIES.md#evaluation):
+
+```sh
+uv run noaimus tournament --seed 1 --save results.json
+uv run noaimus report results.json
+```
+
+To set up a development environment, see [CONTRIBUTING.md](CONTRIBUTING.md#setup).
 
 ## License
 
-Not chosen yet.
+[MIT](LICENSE).

@@ -97,7 +97,7 @@ The same three cases apply as in pares: skipped for betting if only one pair has
 
 ### Punto
 
-If **no one** has juego, the lance is played as punto instead. All four players take part, and the hand with the highest total (30 is the best possible) wins. The bonus for winning punto is 1.
+If **no one** has juego, the lance is played as punto instead. All four players take part, and the hand with the highest total (30 is the best possible) wins. The bonus for winning punto is 1, scored by the winning pair once, whatever happened in the betting.
 
 ## Betting
 
@@ -106,21 +106,27 @@ Each lance has its own betting round. The mano speaks first, then play continues
 | Action | Meaning |
 | --- | --- |
 | Paso | No bet. |
-| Envido | Open a bet of 2 stones. |
+| Envido | Open a bet. The usual bet is 2 stones; a larger one (*envido N*) is allowed. |
 | Raise (*N más*) | Raise the current bet by N stones. |
 | Órdago | Bet the entire game. |
 | Quiero | Accept the current bet. |
 | No quiero | Reject the current bet. |
 
-A bet is made against the opposing pair, and either opponent may respond; the bet is rejected only when both decline. How this is turned into a strict sequence of single-player turns is an environment design matter — see [ENVIRONMENT.md](ENVIRONMENT.md).
+An opening bet or a raise is at least 2 stones, and the bet as a whole never exceeds the game target, since stones beyond it are worth nothing.
+
+A bet is made against the opposing pair, and either opponent may respond. The opponents answer in turn order, starting with the one who comes after the bettor: the first may accept, raise or decline; if they decline, the second has the same choice. The bet is rejected only when both decline. A raise is answered in the same way by the pair that made the previous bet. An órdago can only be accepted or rejected.
+
+In pares and juego only the players who hold them speak, so a pair may have a single player to bet and answer for it.
 
 Outcomes of a betting round:
 
-- **Everyone passes** (*en paso*) — the lance is settled at the end of the hand for 1 stone in grande, chica and punto. In pares and juego nothing is added beyond the bonuses.
-- **Bet rejected** — the betting pair immediately takes the amount that stood before the rejected bet: 1 stone if the opening bet was rejected, otherwise the last accepted amount. In pares and juego, the pair that wins the lance still scores its bonuses at the end.
+- **Everyone passes** (*en paso*) — grande and chica are settled at the end of the hand for 1 stone. In pares, juego and punto nothing is added beyond the bonuses, so punto *en paso* is worth 1 stone.
+- **Bet rejected** — the betting pair immediately takes the amount that stood before the rejected bet: 1 stone if the opening bet was rejected, whatever its size, otherwise the bet that was raised. In pares, juego and punto, the pair that wins the lance still scores its bonuses at the end.
 - **Bet accepted** — the stake stays hidden on the table and goes to the pair that wins the lance at the end of the hand.
 - **Órdago accepted** — hands are shown at once, and the pair that wins that lance wins the game.
 - **Órdago rejected** — treated like any rejected bet.
+
+If a rejected bet takes a pair to the game target, the game ends there and the rest of the hand is not played.
 
 ## Scoring a hand
 
@@ -128,8 +134,9 @@ Stones from rejected bets are taken as they happen. After the fourth lance, the 
 
 For each lance, the winning pair collects:
 
-- the accepted stake, or 1 stone if grande, chica or punto went *en paso*; and
-- in pares and juego, the bonuses of **both** partners' hands — the losing pair scores nothing for the lance, even if it holds pares or juego.
+- the accepted stake, or 1 stone if grande or chica went *en paso*;
+- in pares and juego, the bonuses of **both** partners' hands — the losing pair scores nothing for the lance, even if it holds pares or juego; and
+- in punto, the bonus of 1.
 
 The order matters: the game ends at the instant a pair reaches the target, so a pair can win on grande before the opponents' juego is ever counted.
 

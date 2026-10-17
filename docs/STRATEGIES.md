@@ -1,6 +1,6 @@
 # Strategies
 
-This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is a plan: no strategy is implemented yet.
+This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the rule-based baselines and the evaluation are implemented.
 
 A strategy is anything that, given what a player can see and the legal actions, picks an action. See [ENVIRONMENT.md](ENVIRONMENT.md) for what an agent observes and can do.
 
@@ -10,12 +10,21 @@ No training. These exist to give every other strategy something to be measured a
 
 | Agent | Behaviour | Purpose |
 | --- | --- | --- |
-| Random | Uniform over legal actions | Sanity check; anything useful must beat it clearly |
-| Passive | Never bets, accepts nothing | Shows how much is won by hand quality alone |
+| Random | Picks a legal action from a distribution. *Uniform* gives every action the same weight; since every bet size is a separate action, most of its actions are large bets and its games are short. *Exponential* makes each extra stone in a bet less likely, with the órdago as the largest bet of all, so it mostly bets small, and how often it bets at all can be set | Sanity check; anything useful must beat it clearly |
+| Passive | Never bets, accepts nothing, never asks for mus | Shows how much is won by hand quality alone |
 | Hand-strength heuristic | Bets and accepts according to how strong its hand is in each lance, using fixed thresholds | A reasonable non-bluffing opponent |
-| Expert heuristic | Hand strength plus position, score awareness and conventional discarding | The baseline to beat; approximates a competent human |
+| Expert heuristic | Hand strength plus position, score awareness and discarding for the best hand on average | The baseline to beat; approximates a competent human |
 
-Hand strength in a lance can be computed exactly: given a player's four cards, the probability that they beat a random opposing hand is a matter of enumeration.
+Hand strength in a lance is computed exactly: given a player's four cards, the probability that they beat a random opposing hand is a matter of enumeration. In pares, juego and punto the opposing hand is drawn from those that take part in the lance.
+
+The expert heuristic plays its own hand well and does nothing else. On top of hand strength it uses:
+
+- **Position.** A tie goes to the player nearest the mano, so the expert counts its ties as won against those who speak after it and as lost against the rest. The last to speak bets with less, since no one before it showed a good hand.
+- **What a bet says.** Whoever bets is taken to hold a good hand, and a better one for a raise or an órdago, apart from the occasional bluff. The expert accepts when its chances against such a hand are worth what the bet risks, compared with the stones that declining gives away.
+- **The score.** It never declines a bet when that would hand over the game. It accepts an órdago when its chance of winning the lance is better than its chance of winning the game by declining, estimated from the stones each pair still needs; and it calls órdago itself with a good hand when the game is nearly lost.
+- **Discarding.** It values a hand as the stones it should bring in against two random opposing hands, cuts the mus with a hand in roughly the best third, and otherwise throws the cards that leave it the best hand on average after the draw. Keeping the kings, or two kings and an as, follows from that rather than being a rule.
+
+It does not bluff, and it ignores what its partner may hold and what the others did earlier in the hand. Its thresholds are set by hand, not tuned: its results barely change when any one of them is moved, and tuning them is the job of the [optimization](#optimization) strategies.
 
 ## Reinforcement learning
 
@@ -73,18 +82,83 @@ For every strategy that needs training, the repo will hold:
 - A **team** is a pair of agents. The default is two copies of the same strategy; mixed pairs are a separate experiment that measures how well a strategy copes with an unfamiliar partner.
 - Strategies are compared in a **round-robin**: every team plays every other team.
 - Games are played as **duplicate pairs**: each deal sequence is played twice with the teams swapping seats. This cancels most of the luck of the deal, which otherwise dominates.
+- A **match** is a single game by default, or the best of an odd number of games: it ends as soon as a team has won most of them. A duplicate pair is then two matches, played from the same deals.
+
+A tournament does all of this in one command, for the agents named or for all of them:
+
+```sh
+uv run noaimus tournament --seed 1 --deals 200            # every agent, single games
+uv run noaimus tournament --best-of 3 --save results.json # matches of three, kept in a file
+uv run noaimus report results.json                        # the tables of a saved tournament
+```
+
+Every two teams in a tournament play the same deals, which are drawn from the seed. A seed fixes the cards that come off the stock, so the two games of a duplicate pair start alike and stay alike until the players discard differently.
+
+A saved tournament holds the result of every game: its seed, winner, score, number of hands, stones by lance, and the counts behind the behavioural statistics. The games themselves are not kept, since each can be played again from its seed.
 
 ### Metrics
 
 | Metric | What it tells you |
 | --- | --- |
-| Game win rate | The real objective. Report with a confidence interval. |
+| Win rate | The real objective. Report with a confidence interval. |
 | Stone difference per hand | Lower-variance signal of the same thing; useful with few games |
 | Per-lance breakdown | Stones won and lost in grande, chica, pares, juego and punto |
 | Rating (e.g. Elo) across the pool | A single ranking; hides non-transitive results |
 | Head-to-head matrix | Shows non-transitive results (A beats B, B beats C, C beats A) |
 | Behavioural statistics | Bet frequency, bluff frequency, órdago frequency, mus acceptance rate |
 | Decision time | Cost per action; search agents can be orders of magnitude slower |
+
+How the reported numbers are computed:
+
+- **Win rate.** The share of matches won. The unit is the deal, not the match: a team's result on a deal is the share of the matches played on it that the team won. The two matches of a duplicate pair are not independent, which is why they are played, so the interval is a 95% Wilson interval for as many independent matches as would give the standard error measured across the deals. Against the whole pool, a deal's result is the share of all the matches played on it.
+- **Stone difference.** Stones scored minus stones conceded, divided by the hands played, counting only the stones that fit within the game target. The per-lance breakdown splits the same number by lance, so its columns add up to it.
+- **Rating.** The Bradley-Terry fit to every match, on the Elo scale with the pool averaging 1500: a team 400 points above another is expected to win ten matches of every eleven. Unlike running Elo it does not depend on the order of play. Each team is given half a win and half a loss against each opponent, so that winning everything does not give an infinite rating. The interval is a bootstrap: the ratings are fitted again 200 times to the tournament with its deals drawn at random with replacement, and the interval runs from the 2.5th to the 97.5th percentile. The draws follow from the tournament's seed.
+- **Behavioural statistics.** *Mus* is how often a team says mus when asked. *Bets* is how often it bets or raises on its turns to speak in a lance, and *órdagos* how often it does so with an órdago. *Bluffs* is the share of its bets made with a hand that would lose to most of the opposing hands that take part in the lance. *Accepts* is how often it accepts or raises a bet it has to answer.
+- **Decision time.** The time an agent takes to choose an action, averaged over all its actions. It depends on the machine, and includes whatever an agent computes once and keeps, so compare orders of magnitude, not digits.
+
+### Baseline results
+
+8 reyes to 40, seed 1, single games, 200 deals and so 400 games between every two teams, with two copies of each agent as a team. `random-low` is the random agent with exponential bet sizes that bets half the time.
+
+| Team | Rating | 95% interval | Win rate | 95% interval | Stones per hand |
+| --- | --- | --- | --- | --- | --- |
+| expert | 1772 | 1748 to 1795 | 83.4% | 81.6% to 85.0% | +2.32 |
+| hand-strength | 1668 | 1652 to 1689 | 71.1% | 69.4% to 72.8% | +1.66 |
+| random-low | 1472 | 1460 to 1484 | 44.9% | 43.5% to 46.4% | −0.46 |
+| random | 1451 | 1435 to 1465 | 42.2% | 40.5% to 43.9% | −1.71 |
+| passive | 1138 | 1105 to 1167 | 8.4% | 6.8% to 10.2% | −1.75 |
+
+How often the team on the left beats the one above:
+
+| | expert | hand-strength | random-low | random | passive |
+| --- | --- | --- | --- | --- | --- |
+| expert | – | 65.8% | 89.5% | 91.5% | 86.8% |
+| hand-strength | 34.2% | – | 80.8% | 87.5% | 82.0% |
+| random-low | 10.5% | 19.2% | – | 52.0% | 98.0% |
+| random | 8.5% | 12.5% | 48.0% | – | 99.8% |
+| passive | 13.2% | 18.0% | 2.0% | 0.2% | – |
+
+Stones per hand in each lance, won minus lost:
+
+| Team | Grande | Chica | Pares | Juego | Punto |
+| --- | --- | --- | --- | --- | --- |
+| expert | +0.97 | +0.70 | +0.36 | +0.18 | +0.12 |
+| hand-strength | +0.88 | +0.55 | +0.17 | −0.05 | +0.12 |
+| random-low | −0.32 | −0.10 | −0.01 | −0.01 | −0.02 |
+| random | −1.31 | −0.60 | +0.09 | +0.04 | +0.06 |
+| passive | −0.56 | −0.55 | −0.38 | −0.09 | −0.17 |
+
+How each team plays. Every agent chooses in a few hundredths of a millisecond or less:
+
+| Team | Mus | Bets | Órdagos | Bluffs | Accepts |
+| --- | --- | --- | --- | --- | --- |
+| expert | 69.2% | 28.1% | 0.6% | 2.3% | 25.6% |
+| hand-strength | 57.9% | 26.2% | 0.0% | 0.0% | 34.1% |
+| random-low | 49.6% | 49.9% | 0.4% | 50.7% | 75.2% |
+| random | 50.6% | 94.9% | 2.9% | 50.8% | 89.5% |
+| passive | 0.0% | 0.0% | 0.0% | – | 0.0% |
+
+The matrix shows something the ranking hides. The passive agent loses to everything, but not in the order of the ranking: the random agents beat it almost every game by betting into an opponent that never accepts, while the two heuristics, which bet only on good hands, let it win about one game in six.
 
 ### Things to watch for
 

@@ -1,6 +1,6 @@
 # Environment design
 
-This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. It is a **proposal**: nothing here is implemented, and the points under [Open decisions](#open-decisions) are still to be settled.
+This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. The engine, the agent interface, the baseline agents, the game runner and the tournament are implemented; rewards and the framework adapters are a **proposal**, and the points under [Open decisions](#open-decisions) are still to be settled.
 
 ## Goals
 
@@ -19,12 +19,14 @@ This document describes how the game in [RULES.md](RULES.md) becomes a simulatio
 
 ## Layers
 
-The engine is kept separate from any framework, so the choice of RL library does not leak into the rules.
+The project is written in Python. The engine is kept separate from any framework, so the choice of RL library does not leak into the rules.
+
+Agents talk to the environment through the project's own interface, not through a third-party API. Adapters to PettingZoo (for RL libraries) and OpenSpiel (for its CFR and search implementations) will be added in the wrapper layer when a milestone needs them.
 
 | Layer | Responsibility |
 | --- | --- |
 | Rules engine | Game state, legal actions, transitions, scoring. No dependencies on RL frameworks. |
-| Environment wrapper | Exposes the engine through a standard agent–environment API and encodes observations. |
+| Environment wrapper | Exposes the engine through the agent interface, encodes observations, and hosts the framework adapters. |
 | Agents | Map an observation and a set of legal actions to an action. |
 | Runner | Plays games and tournaments, logs results. |
 
@@ -38,18 +40,18 @@ Three levels are available, and different uses want different ones:
 | Game | A pair reaches the target | Training and evaluation that respect score-dependent play |
 | Match | A pair wins best-of-N games | Tournaments |
 
-The engine works at the game level. A single hand can be simulated by starting from a given score.
+The engine works at the game level. A single hand can be simulated by starting from a given score, and the tournament plays matches: see [STRATEGIES.md](STRATEGIES.md#evaluation).
 
 ## Turn order
 
 Agents act one at a time. Two points of the rules need to be made sequential:
 
 - **Declarations** in pares and juego are forced by the cards, so the engine makes them automatically. They are events agents observe, not actions agents choose.
-- **Responding to a bet.** In real play either opponent may answer. The proposal is to ask the opponents in turn order: the first may accept, raise, or decline; if they decline, the second gets the same choice; the bet is rejected only if both decline.
+- **Responding to a bet.** In real play either opponent may answer. The engine asks the opponents in turn order, starting after the bettor: the first may accept, raise, or decline; if they decline, the second gets the same choice; the bet is rejected only if both decline. A single joint decision per pair would be simpler, but it would remove the partner-coordination problem.
 
 ## Observations
 
-Everything a player at the table would legitimately know:
+An observation is a structured, immutable object holding everything a player at the table would legitimately know. Encoding it as a vector for neural agents is left to milestone 7.
 
 | Item | Notes |
 | --- | --- |
@@ -57,14 +59,16 @@ Everything a player at the table would legitimately know:
 | Seat relative to the mano | Determines speaking order and ties. |
 | Score of both pairs | And the game target. |
 | Current phase | Mus, grande, chica, pares, juego or punto. |
-| Mus history | How many cards each player discarded in each round, and who stopped the mus. |
+| Mus history | How many cards each player discarded in each round, and who stopped the mus. Part of the hand's history. |
 | Own discards | The cards this player threw away. |
 | Declarations | Who declared pares and juego. |
-| Betting history | Every action in the current hand, in order, including lances already closed. |
+| History | Every action in the current hand, in order, each with the lance it belongs to, including lances already closed. |
 | Current stake | The amount on the table and the amount already accepted. |
-| Legal actions | A mask over the action space. |
+| Legal actions | Every action the engine accepts now. |
 
 Hidden: the other three hands, the stock, and other players' discards.
+
+When a hand ends, every agent is told what the table saw: the four hands, the stones scored and the new score. The hands are left out if the game ended on a rejected bet, since they were never shown. Agents that model the other players use this; the rest ignore it.
 
 ## Actions
 
@@ -72,12 +76,15 @@ Hidden: the other three hands, the stock, and other players' discards.
 | --- | --- |
 | Mus | `mus`, `no mus` |
 | Discard | Any non-empty subset of the four cards — 15 options |
-| Betting, no bet open | `paso`, `envido`, raise, `órdago` |
-| Betting, bet open | `quiero`, `no quiero`, raise, `órdago` |
+| Betting, no bet open | `paso`, `envido N`, `órdago` |
+| Betting, bet open | `quiero`, `no quiero`, `envido N`, `órdago` |
+| Betting, órdago open | `quiero`, `no quiero` |
 
-Raises can be any number of stones in principle. For learning agents the action space has to be finite, so raise sizes will be restricted to a small fixed set; the exact set is an open decision.
+`envido N` opens a bet of N stones, or raises the open bet by N, for any N from 2 up to what keeps the bet within the game target.
 
-Illegal actions are never offered: the mask is authoritative, and submitting a masked action is an error rather than a penalty.
+**Bet sizes are not restricted.** Every agent is offered every legal size, as a player at a real table is. An agent that finds the full range too hard to learn may limit itself to a few sizes, but that is its own choice and its own cost: all agents play the same game, and one that uses the whole range is not held back.
+
+Illegal actions are never offered: the list of legal actions is authoritative, and submitting any other action is an error rather than a penalty.
 
 ## Rewards
 
@@ -103,15 +110,32 @@ The game result is the reference objective. Anything else is a training aid and 
 
 ## Logging and replay
 
-Every game should be recordable as its seed plus the sequence of actions taken. That is enough to replay it exactly, inspect an agent's decisions, and compare two agents on identical deals.
+A game is recorded as its configuration, its seed and the sequence of actions taken, and saved as a JSON file. That is enough to replay it exactly, inspect an agent's decisions, and compare two agents on identical deals.
+
+```sh
+uv run noaimus play --log game.json   # play against agents from the terminal
+uv run noaimus replay game.json       # show a saved game with every hand face up
+uv run noaimus watch --seed 1         # watch agents play, one decision at a time
+uv run noaimus serve                  # all of the above in the browser
+```
+
+## Web app
+
+`noaimus serve` serves a page on `127.0.0.1` (port 8000 by default) and opens it in the browser. It has three modes:
+
+| Mode | What it does |
+| --- | --- |
+| Play | The person plays seat 0 against agents, seeing only their own hand. The game stops at each showdown and on every one of the person's turns. |
+| Watch | Two agents play each other with every hand face up. The game can be played automatically at a chosen speed, or stepped through a move or a hand at a time, in either direction. |
+| Replay | A saved game record is shown the same way as a watched game. |
+
+The server keeps the game; the page only draws it. A game is sent to the page as frames, each a snapshot of the table: one for each deal, one after each action, and one for each showdown, which shows the hands as they were scored. A watched or replayed game is sent whole. A game being played is sent as it goes, and the person's actions are checked against the legal actions on the server. In play mode, a frame holds no hand but the person's own until the table is shown them at a showdown. Any game played or watched can be downloaded as a game record.
+
+The app uses the standard library only: `http.server` on the Python side, and plain HTML, CSS and JavaScript with no build step on the page.
 
 ## Open decisions
 
 | Decision | Options | Notes |
 | --- | --- | --- |
-| Language and framework | PettingZoo (turn-based multi-agent API), Gymnasium (single agent, others fixed), OpenSpiel, or a custom interface | Affects only the wrapper layer if the engine is kept independent. OpenSpiel brings CFR and search implementations. |
-| Raise sizes | e.g. +2, +5, +10 | More sizes mean a richer game and a harder learning problem. |
-| Bet response order | Sequential by turn order (proposed), or one joint decision per pair | A joint decision is simpler but removes the partner-coordination problem. |
-| Observation encoding | Flat vector, structured dictionary, or both | Depends on the agent types; search agents want the structured form. |
 | Señas | Not modelled, or an optional signalling channel between partners | Changes the game substantially; best treated as a later experiment. |
-| Engine performance | Pure high-level implementation, or a vectorised / compiled core | Decide once the first training runs show how many hands per second are needed. |
+| Engine performance | Pure high-level implementation, or a vectorised / compiled core | Decide once the first search or training runs show how many hands per second are needed. |
