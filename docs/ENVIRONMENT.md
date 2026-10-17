@@ -143,7 +143,19 @@ The dashboard finds run logs (`.jsonl`) and saved tournaments (`.json`) in the r
 | Lances | The stones per hand each team wins or loses in each lance, as bars either side of zero |
 | Way of playing | How often each team says mus, bets, goes órdago, bluffs and accepts |
 
-A run log shows the run's settings and progress, and the evaluation of any of its checkpoints. The opponents of an evaluation only play the checkpoint, so an evaluation is shown from the checkpoint's side: its win rate and stones against all the opponents and against each, its lances and its way of playing, but no ranking. The address names the file shown, as `#dashboard/<file>`, so a view can be bookmarked.
+A run log shows the run's settings and progress, how it improved, and the evaluation of any of its checkpoints. Every training chart can be drawn against the step or against the time spent training:
+
+| Chart | Shows | For |
+| --- | --- | --- |
+| Win rate and stones per hand | From each evaluation, against all the reference opponents together, with the 95% interval, and against each | Every run that evaluates its checkpoints |
+| Fitness of each trial | The fitness of every set of parameters tried, and which were kept | Tuning |
+| How each parameter moves | Every value tried, and the best so far | Tuning |
+| Training statistics | Each statistic the run logs, such as a loss or a policy entropy, as a chart of its own | Any run that logs them |
+| Rating of each checkpoint | The ratings fitted to the games the checkpoints played against each other, with the 95% interval | Self-play |
+| Opponent pool | Which agents and checkpoints were in the pool, and when | Self-play |
+| How it plays over training | How often it cuts the mus, accepts and bluffs, and how often it bets, raises and goes órdago in each lance | Every run that evaluates its checkpoints |
+
+Every chart has its values in a table under it. Clicking a point of a chart opens the evaluation of its checkpoint. The opponents of an evaluation only play the checkpoint, so an evaluation is shown from the checkpoint's side: its win rate and stones against all the opponents and against each, its lances and its way of playing, but no ranking. The address names the file shown, as `#dashboard/<file>`, so a view can be bookmarked.
 
 The app uses the standard library only: `http.server` on the Python side, and plain HTML, CSS and JavaScript with no build step on the page.
 

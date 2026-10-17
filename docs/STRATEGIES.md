@@ -100,6 +100,7 @@ A training run appends to a log as it goes, so it can be followed while it runs 
 | `trial` | A set of parameters a tuning run tried, its fitness, and whether it was kept |
 | `checkpoint` | The agent at a step, as the name of a parametrised agent and its parameters, which is enough to build it again |
 | `evaluation` | A checkpoint's evaluation tournament, every game result of it, as a saved tournament holds them |
+| `league` | A self-play checkpoint against earlier checkpoints, on the evaluation's deals. The dashboard fits one set of ratings to all of a run's leagues together, so checkpoints from any step are on one scale |
 | `pool` | The opponents a self-play run trains against from a step on |
 | `end` | Whether the run finished, was stopped or failed |
 
@@ -131,7 +132,7 @@ uv run noaimus serve                                      # the same as charts, 
 
 Every two teams in a tournament play the same deals, which are drawn from the seed. A seed fixes the cards that come off the stock, so the two games of a duplicate pair start alike and stay alike until the players discard differently.
 
-A saved tournament holds the result of every game: its seed, winner, score, number of hands, stones by lance, and the counts behind the behavioural statistics. The games themselves are not kept, since each can be played again from its seed.
+A saved tournament holds the result of every game: its seed, winner, score, number of hands, stones by lance, and the counts behind the behavioural statistics, for the whole game and lance by lance. The games themselves are not kept, since each can be played again from its seed. Tournaments saved before the counts by lance were added are still read, with those counts at zero.
 
 ### Metrics
 
@@ -150,7 +151,7 @@ How the reported numbers are computed:
 - **Win rate.** The share of matches won. The unit is the deal, not the match: a team's result on a deal is the share of the matches played on it that the team won. The two matches of a duplicate pair are not independent, which is why they are played, so the interval is a 95% Wilson interval for as many independent matches as would give the standard error measured across the deals. Against the whole pool, a deal's result is the share of all the matches played on it.
 - **Stone difference.** Stones scored minus stones conceded, divided by the hands played, counting only the stones that fit within the game target. The per-lance breakdown splits the same number by lance, so its columns add up to it.
 - **Rating.** The Bradley-Terry fit to every match, on the Elo scale with the pool averaging 1500: a team 400 points above another is expected to win ten matches of every eleven. Unlike running Elo it does not depend on the order of play. Each team is given half a win and half a loss against each opponent, so that winning everything does not give an infinite rating. The interval is a bootstrap: the ratings are fitted again 200 times to the tournament with its deals drawn at random with replacement, and the interval runs from the 2.5th to the 97.5th percentile. The draws follow from the tournament's seed.
-- **Behavioural statistics.** *Mus* is how often a team says mus when asked. *Bets* is how often it bets or raises on its turns to speak in a lance, and *órdagos* how often it does so with an órdago. *Bluffs* is the share of its bets made with a hand that would lose to most of the opposing hands that take part in the lance. *Accepts* is how often it accepts or raises a bet it has to answer.
+- **Behavioural statistics.** *Mus* is how often a team says mus when asked. *Bets* is how often it bets or raises on its turns to speak in a lance, and *órdagos* how often it does so with an órdago. *Bluffs* is the share of its bets made with a hand that would lose to most of the opposing hands that take part in the lance. *Accepts* is how often it accepts or raises a bet it has to answer, and *raises* how often it raises one. Bets, órdagos and raises are also measured lance by lance; the dashboard shows them over training.
 - **Decision time.** The time an agent takes to choose an action, averaged over all its actions. It depends on the machine, and includes whatever an agent computes once and keeps, so compare orders of magnitude, not digits.
 
 ### Baseline results
