@@ -2,6 +2,23 @@
 
 Milestones are in dependency order. Milestones 0 to 3 are done; the rest have not been started.
 
+## Releases
+
+Each release is cut from `develop` through a `release/<version>` branch and tagged on `main`, as described in [CONTRIBUTING.md](CONTRIBUTING.md). A release ships when its milestones meet their "done when" criteria. Fixes to a released version go out as patch releases (`0.x.y`).
+
+| Version | Milestones | What it delivers | Status |
+| --- | --- | --- | --- |
+| 0.1.0 | 0 to 3 | Rules engine, baseline agents, terminal and browser play, replays, and the tournament harness | Ready to cut |
+| 0.2.0 | 4 | Training and evaluation dashboard | Not started |
+| 0.3.0 | 5 | Tuned heuristic agent | Not started |
+| 0.4.0 | 6 | Search and game-theoretic agents | Not started |
+| 0.5.0 | 7 | Reinforcement learning agents | Not started |
+| 0.6.0 | 8 | Explanations in the browser app | Not started |
+| 1.0.0 | 9 | Full tournament and written analysis; agent interface and log format considered stable | Not started |
+| next minor | 10 | LAN multiplayer server | Not started |
+
+Milestone 10 does not depend on milestones 4 to 9, so it takes whichever minor version is next when it is finished, and the versions after it shift up by one.
+
 ## 0. Foundations
 
 - [x] Choose the language and framework: Python 3.12, with a custom agent interface
