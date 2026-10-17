@@ -115,9 +115,18 @@ class HumanAgent(Agent):
                 f"mano: {self._who(observation.mano)} · "
                 f"{self._score(observation.scores)} (to {observation.target})"
             )
-        for move in observation.history[self._shown :]:
+        history = observation.history
+        for i in range(self._shown, len(history)):
+            move = history[i]
+            # A lance closes once its bet is answered, so every envido before this
+            # one in the lance is still on the table.
+            staked = sum(
+                earlier.action.stones
+                for earlier in history[:i]
+                if earlier.lance is move.lance and isinstance(earlier.action, Envido)
+            )
             self._show_lance(move.lance)
-            self._show(f"{self._who(move.seat)}: {action_text(move.action)}")
+            self._show(f"{self._who(move.seat)}: {action_text(move.action, staked)}")
         self._show_lance(observation.lance)
         self._shown = len(observation.history)
 

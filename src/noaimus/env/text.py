@@ -34,7 +34,12 @@ def hand_text(cards: Iterable[Card]) -> str:
     return " ".join(card_text(card) for card in ordered)
 
 
-def action_text(action: Action | PublicAction) -> str:
+def action_text(action: Action | PublicAction, staked: int = 0) -> str:
+    """The action as said at the table.
+
+    `staked` is the bet open when the action was taken, so that a raise reads as
+    one rather than as a second opening bet.
+    """
     match action:
         case Mus():
             return "mus"
@@ -46,6 +51,8 @@ def action_text(action: Action | PublicAction) -> str:
             return f"discards {count}"
         case Paso():
             return "paso"
+        case Envido(stones) if staked:
+            return f"{stones} más (to {staked + stones})"
         case Envido(stones):
             return f"envido {stones}"
         case Ordago():

@@ -38,6 +38,7 @@ class Table:
         hands_over = len(environment.summaries)
         before = self._frame()
         hands = tuple(game.hands)
+        staked = game.bet.stake if game.bet else 0
         environment.step(action)
 
         shown: Action | Discarded = action
@@ -46,7 +47,7 @@ class Table:
         last = {
             "seat": seat,
             "kind": encode_action(action)["action"],
-            "text": action_text(shown),
+            "text": action_text(shown, staked),
         }
         self._log.append({**last, "lance": before["lance"] or "mus"})
 
