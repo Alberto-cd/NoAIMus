@@ -6,6 +6,7 @@ See "Rule-based baselines" in docs/STRATEGIES.md.
 import math
 import random
 from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
 
 from noaimus.agents.strength import strength
 from noaimus.engine import (
@@ -25,15 +26,29 @@ from noaimus.engine import (
 )
 from noaimus.env import Agent, Observation
 
-# Hand-strength thresholds, as the probability of beating one opposing hand.
-_STRONG = 0.6
-_BET = 0.7
-_ACCEPT = 0.6
-_RAISE = 0.85
-_ACCEPT_ORDAGO = 0.95
 # From this many stones at stake, no raise is made, and accepting takes a hand
 # worth raising with.
 _BIG_BET = 6
+
+
+@dataclass(frozen=True, slots=True)
+class Thresholds:
+    """When the hand-strength agent acts, as the probability of beating one
+    opposing hand. Each is between 0 and 1.
+    """
+
+    # A lance counts towards cutting the mus with a hand at least this strong;
+    # the mus is cut with two such lances.
+    strong: float = 0.6
+    bet: float = 0.7
+    accept: float = 0.6
+    # Raises, and accepts a bet of at least six stones.
+    raise_: float = 0.85
+    accept_ordago: float = 0.95
+
+    def __post_init__(self) -> None:
+        if not all(0 <= value <= 1 for value in asdict(self).values()):
+            raise ValueError("a threshold is a probability, between 0 and 1")
 
 
 # The weight a random agent gives each legal action, in the same order.
@@ -121,17 +136,29 @@ class HandStrengthAgent(Agent):
     It never bluffs, and ignores its position, the score and what the others did.
     """
 
+    def __init__(self, thresholds: Thresholds | None = None) -> None:
+        self.thresholds = thresholds or Thresholds()
+
+    @property
+    def name(self) -> str:
+        if self.thresholds == Thresholds():
+            return type(self).__name__
+        # A record of a tuned agent states its thresholds.
+        settings = ", ".join(f"{k}={v:g}" for k, v in asdict(self.thresholds).items())
+        return f"{type(self).__name__}({settings})"
+
     def act(self, observation: Observation) -> Action:
         match observation.phase:
             case Phase.MUS:
-                return NoMus() if _strong_lances(observation) >= 2 else Mus()
+                strong = _strong_lances(observation, self.thresholds.strong)
+                return NoMus() if strong >= 2 else Mus()
             case Phase.DISCARD:
                 return _discard(observation)
             case _:
-                return _bet(observation)
+                return _bet(observation, self.thresholds)
 
 
-def _strong_lances(observation: Observation) -> int:
+def _strong_lances(observation: Observation, threshold: float) -> int:
     hand, kings = observation.hand, observation.kings
     juego = lance_key(Lance.JUEGO, hand, kings) is not None
     lances = (
@@ -140,7 +167,7 @@ def _strong_lances(observation: Observation) -> int:
         Lance.PARES,
         Lance.JUEGO if juego else Lance.PUNTO,
     )
-    return sum(strength(hand, lance, kings) >= _STRONG for lance in lances)
+    return sum(strength(hand, lance, kings) >= threshold for lance in lances)
 
 
 def _discard(observation: Observation) -> Discard:
@@ -153,16 +180,16 @@ def _discard(observation: Observation) -> Discard:
     return Discard(frozenset(thrown))
 
 
-def _bet(observation: Observation) -> Action:
+def _bet(observation: Observation, thresholds: Thresholds) -> Action:
     assert observation.lance is not None
     held = strength(observation.hand, observation.lance, observation.kings)
     bet = observation.bet
     if bet is None:
-        return Envido(2) if held >= _BET else Paso()
+        return Envido(2) if held >= thresholds.bet else Paso()
     if bet.ordago:
-        return Quiero() if held >= _ACCEPT_ORDAGO else NoQuiero()
+        return Quiero() if held >= thresholds.accept_ordago else NoQuiero()
     if bet.stake >= _BIG_BET:
-        return Quiero() if held >= _RAISE else NoQuiero()
-    if held >= _RAISE:
+        return Quiero() if held >= thresholds.raise_ else NoQuiero()
+    if held >= thresholds.raise_:
         return Envido(2)
-    return Quiero() if held >= _ACCEPT else NoQuiero()
+    return Quiero() if held >= thresholds.accept else NoQuiero()

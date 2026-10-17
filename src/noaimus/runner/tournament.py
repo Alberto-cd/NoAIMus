@@ -139,7 +139,41 @@ def play_tournament(
     best_of: int = 1,
 ) -> Tournament:
     """Play every team against every other, on `deals` deals drawn from the seed."""
+    seeds = _deal_seeds(teams, deals, seed)
+    pairings = tuple(
+        play_pairing(first, second, config, seeds=seeds, best_of=best_of)
+        for first, second in combinations(teams, 2)
+    )
     names = tuple(team.name for team in teams)
+    return Tournament(config or GameConfig(), seed, deals, best_of, names, pairings)
+
+
+def play_evaluation(
+    candidate: Team,
+    opponents: Sequence[Team],
+    config: GameConfig | None = None,
+    *,
+    deals: int,
+    seed: int,
+    best_of: int = 1,
+) -> Tournament:
+    """Play one team against each of the others, on `deals` deals from the seed.
+
+    The opponents do not play each other. The deals are those a tournament
+    between the same teams would be played on.
+    """
+    teams = [candidate, *opponents]
+    seeds = _deal_seeds(teams, deals, seed)
+    pairings = tuple(
+        play_pairing(candidate, opponent, config, seeds=seeds, best_of=best_of)
+        for opponent in opponents
+    )
+    names = tuple(team.name for team in teams)
+    return Tournament(config or GameConfig(), seed, deals, best_of, names, pairings)
+
+
+def _deal_seeds(teams: Sequence[Team], deals: int, seed: int) -> list[int]:
+    names = [team.name for team in teams]
     if len(set(names)) != len(names):
         raise ValueError("every team needs a name of its own")
     if len(teams) < 2:
@@ -147,12 +181,7 @@ def play_tournament(
     if deals < 1:
         raise ValueError("a tournament takes at least one deal")
     rng = random.Random(seed)
-    seeds = [rng.randrange(2**32) for _ in range(deals)]
-    pairings = tuple(
-        play_pairing(first, second, config, seeds=seeds, best_of=best_of)
-        for first, second in combinations(teams, 2)
-    )
-    return Tournament(config or GameConfig(), seed, deals, best_of, names, pairings)
+    return [rng.randrange(2**32) for _ in range(deals)]
 
 
 def _play_match(

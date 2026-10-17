@@ -6,9 +6,11 @@ import pytest
 from helpers import STANDARD, cards, hand, table
 from noaimus.agents import (
     AGENTS,
+    PARAMETRISED,
     HandStrengthAgent,
     PassiveAgent,
     RandomAgent,
+    Thresholds,
     exponential,
     strength,
 )
@@ -204,3 +206,30 @@ def test_hand_strength_needs_a_better_hand_for_a_bigger_bet() -> None:
         environment.step(bet)
         answers.append(agent.act(environment.observation()))
     assert answers == [Quiero(), NoQuiero(), NoQuiero()]
+
+
+def test_hand_strength_acts_on_the_thresholds_it_is_given() -> None:
+    environment = table("R R R C", "A A 4 5", "S 7 6 5", "R C S A")
+    environment.step(NoMus())
+    observation = environment.observation()
+    assert HandStrengthAgent().act(observation) == Envido(2)
+    assert HandStrengthAgent(Thresholds(bet=1.0)).act(observation) == Paso()
+
+
+def test_a_threshold_is_a_probability() -> None:
+    with pytest.raises(ValueError):
+        Thresholds(accept=1.5)
+
+
+def test_tuned_thresholds_are_in_the_agents_name() -> None:
+    assert HandStrengthAgent().name == "HandStrengthAgent"
+    assert HandStrengthAgent(Thresholds(bet=0.75)).name == (
+        "HandStrengthAgent(strong=0.6, bet=0.75, accept=0.6, raise_=0.85, "
+        "accept_ordago=0.95)"
+    )
+
+
+def test_a_parametrised_agent_is_built_from_its_parameters() -> None:
+    agent = PARAMETRISED["hand-strength"]({"bet": 0.8})(0)
+    assert isinstance(agent, HandStrengthAgent)
+    assert agent.thresholds == Thresholds(bet=0.8)
