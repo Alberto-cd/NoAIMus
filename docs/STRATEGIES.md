@@ -126,6 +126,7 @@ A tournament does all of this in one command, for the agents named or for all of
 uv run noaimus tournament --seed 1 --deals 200            # every agent, single games
 uv run noaimus tournament --best-of 3 --save results.json # matches of three, kept in a file
 uv run noaimus report results.json                        # the tables of a saved tournament
+uv run noaimus serve                                      # the same as charts, in the Dashboard tab
 ```
 
 Every two teams in a tournament play the same deals, which are drawn from the seed. A seed fixes the cards that come off the stock, so the two games of a duplicate pair start alike and stay alike until the players discard differently.
