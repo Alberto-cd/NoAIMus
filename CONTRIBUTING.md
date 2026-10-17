@@ -31,7 +31,7 @@ Code is formatted in the [Black](https://black.readthedocs.io/) style with its d
 | `src/noaimus/agents/` | Strategies |
 | `src/noaimus/runner/` | Games, tournaments, logging, run logs |
 | `src/noaimus/training/` | Training and tuning runs |
-| `src/noaimus/web/` | Browser app for playing, watching and replaying. Standard library only. |
+| `src/noaimus/web/` | Browser app for playing, watching and replaying, and the dashboard. Standard library only. |
 | `tests/` | Tests |
 
 ## Principles
