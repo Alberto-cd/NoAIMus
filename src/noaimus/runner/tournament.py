@@ -39,6 +39,20 @@ class Team:
 
 
 @dataclass(frozen=True, slots=True)
+class LancePlay:
+    """What the two players of a team did in one lance of a game, as counts."""
+
+    # Its turns to speak, and the envidos and órdagos among them, raises
+    # included.
+    turns: int = 0
+    bets: int = 0
+    ordagos: int = 0
+    # Its turns to answer a bet, and the raises among them.
+    answers: int = 0
+    raises: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class Play:
     """What the two players of a team did in a game, as counts."""
 
@@ -56,9 +70,13 @@ class Play:
     ordagos: int = 0
     # The bets made with a hand that would lose to most of those it may meet.
     bluffs: int = 0
-    # Its turns to answer a bet, and the times it accepted or raised.
+    # Its turns to answer a bet, the times it accepted or raised, and the times
+    # it raised.
     answers: int = 0
     accepted: int = 0
+    raises: int = 0
+    # The same counts lance by lance, for the lances it spoke in.
+    lances: Mapping[Lance, LancePlay] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,37 +229,59 @@ def _play_game(
         for seat, agent_seed in enumerate(agent_seeds(seed))
     ]
     counts: tuple[Counter[str], Counter[str]] = (Counter(), Counter())
+    by_lance: tuple[dict[Lance, Counter[str]], dict[Lance, Counter[str]]] = ({}, {})
     seconds = [0.0, 0.0]
 
     def watch(observation: Observation, action: Action, taken: float) -> None:
         team = pair_of(observation.seat) ^ swapped
         seconds[team] += taken
-        _count(counts[team], observation, action)
+        _count(counts[team], by_lance[team], observation, action)
 
     game = play_out(agents, Environment(config, seed), watch).game
-    play = (
-        Play(seconds=seconds[0], **counts[0]),
-        Play(seconds=seconds[1], **counts[1]),
+    play = tuple(
+        Play(
+            seconds=seconds[team],
+            lances={
+                lance: LancePlay(**by_lance[team][lance])
+                for lance in Lance
+                if lance in by_lance[team]
+            },
+            **counts[team],
+        )
+        for team in (0, 1)
     )
-    return _result(game, seed, swapped, play)
+    return _result(game, seed, swapped, (play[0], play[1]))
 
 
-def _count(counts: Counter[str], observation: Observation, action: Action) -> None:
+def _count(
+    counts: Counter[str],
+    by_lance: dict[Lance, Counter[str]],
+    observation: Observation,
+    action: Action,
+) -> None:
     counts["decisions"] += 1
     if observation.phase is Phase.MUS:
         counts["mus_turns"] += 1
         counts["mus"] += isinstance(action, Mus)
     elif observation.phase is Phase.BETTING:
         assert observation.lance is not None
+        lance = by_lance.setdefault(observation.lance, Counter())
         counts["bet_turns"] += 1
-        if isinstance(action, Envido | Ordago):
+        lance["turns"] += 1
+        betting = isinstance(action, Envido | Ordago)
+        if betting:
             held = strength(observation.hand, observation.lance, observation.kings)
             counts["bets"] += 1
             counts["ordagos"] += isinstance(action, Ordago)
             counts["bluffs"] += held < _BLUFF
+            lance["bets"] += 1
+            lance["ordagos"] += isinstance(action, Ordago)
         if observation.bet is not None:
             counts["answers"] += 1
             counts["accepted"] += not isinstance(action, NoQuiero)
+            counts["raises"] += betting
+            lance["answers"] += 1
+            lance["raises"] += betting
 
 
 def _result(

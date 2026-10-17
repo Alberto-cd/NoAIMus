@@ -13,6 +13,7 @@ from typing import Any
 from noaimus.engine import Lance
 from noaimus.runner.log import encode_config
 from noaimus.runner.metrics import (
+    Behaviour,
     Estimate,
     Standing,
     head_to_head,
@@ -238,7 +239,18 @@ def _standing(standing: Standing) -> dict[str, Any]:
         "matches": standing.matches,
         "games": standing.games,
         "lances": {lance.value: standing.lances[lance] for lance in Lance},
-        "behaviour": asdict(standing.behaviour),
+        "behaviour": _behaviour(standing.behaviour),
+    }
+
+
+def _behaviour(behaviour: Behaviour) -> dict[str, Any]:
+    return {
+        **asdict(behaviour),
+        # Cutting the mus is not saying mus, when asked.
+        "cuts": None if behaviour.mus is None else 1 - behaviour.mus,
+        "lances": {
+            lance.value: asdict(rates) for lance, rates in behaviour.lances.items()
+        },
     }
 
 
