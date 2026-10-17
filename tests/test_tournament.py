@@ -16,6 +16,7 @@ from noaimus.runner import (
     agent_seeds,
     head_to_head,
     load_tournament,
+    play_evaluation,
     play_game,
     play_pairing,
     play_tournament,
@@ -184,6 +185,20 @@ def test_a_tournament_needs_two_teams_with_different_names_and_a_deal() -> None:
         play_tournament([team("passive"), team("passive")], deals=1, seed=0)
     with pytest.raises(ValueError):
         play_tournament([team("passive"), team("random")], deals=0, seed=0)
+
+
+def test_an_evaluation_plays_one_team_against_each_of_the_others() -> None:
+    teams = [team("hand-strength"), team("random-low"), team("passive")]
+    evaluation = play_evaluation(teams[0], teams[1:], deals=3, seed=2)
+    assert evaluation.teams == ("hand-strength", "random-low", "passive")
+    assert [p.teams for p in evaluation.pairings] == [
+        ("hand-strength", "random-low"),
+        ("hand-strength", "passive"),
+    ]
+    # On the deals that a tournament between the same teams is played on.
+    full = play_tournament(teams, deals=3, seed=2)
+    assert evaluation.pairings == full.pairings[:2]
+    assert set(standings(evaluation)) == set(evaluation.teams)
 
 
 def test_the_win_rate_comes_with_an_interval_around_it() -> None:
