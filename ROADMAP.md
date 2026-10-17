@@ -61,8 +61,8 @@ Milestone 10 does not depend on milestones 4 to 9, so it takes whichever minor v
 
 Shows how agents improve while they train and how they compare once evaluated, so a run can be followed as it goes and compared with earlier runs afterwards. The tuning and training in milestones 5 and 7 report through it.
 
-- [ ] Run log: a file that a training run appends to as it goes, with its config, seed, steps, metrics and checkpoints
-- [ ] Evaluation during training: every few checkpoints, a fixed tournament against the reference opponents, on the same duplicate deals so curves from different runs can be compared
+- [x] Run log: a file that a training run appends to as it goes, with its config, seed, steps, metrics and checkpoints
+- [x] Evaluation during training: every few checkpoints, a fixed tournament against the reference opponents, on the same duplicate deals so curves from different runs can be compared
 - [ ] Dashboard page in the browser app that opens run logs and saved tournaments
 - [ ] Training curves: win rate with its confidence band and stones per hand against each reference opponent, by step and by time
 - [ ] Neural agents: loss, policy entropy and the other training statistics
