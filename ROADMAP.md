@@ -8,7 +8,7 @@ Each release is cut from `develop` through a `release/<version>` branch and tagg
 
 | Version | Milestones | What it delivers | Status |
 | --- | --- | --- | --- |
-| 0.1.0 | 0 to 3 | Rules engine, baseline agents, terminal and browser play, replays, and the tournament harness | Ready to cut |
+| 0.1.0 | 0 to 3 | Rules engine, baseline agents, terminal and browser play, replays, and the tournament harness | Released |
 | 0.2.0 | 4 | Training and evaluation dashboard | Not started |
 | 0.3.0 | 5 | Tuned heuristic agent | Not started |
 | 0.4.0 | 6 | Search and game-theoretic agents | Not started |
