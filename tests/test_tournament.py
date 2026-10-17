@@ -1,3 +1,4 @@
+import json
 import math
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from noaimus.runner import (
     play_game,
     play_pairing,
     play_tournament,
+    pooled_ratings,
     ratings,
     replay,
     report,
@@ -290,6 +292,22 @@ def test_ratings_rank_teams_that_never_met_through_those_they_both_played() -> N
     assert rated["a"].value > rated["b"].value > rated["c"].value
 
 
+def test_pooled_ratings_of_one_tournament_are_its_ratings() -> None:
+    tournament = small_tournament()
+    assert pooled_ratings([tournament]) == ratings(tournament)
+
+
+def test_pooled_ratings_put_teams_of_several_tournaments_on_one_scale() -> None:
+    # a beats b, and b beats c, in two tournaments that never had a and c meet.
+    first = made_up(("a", "b", 30, 10))
+    second = made_up(("b", "c", 30, 10))
+    rated = pooled_ratings([first, second])
+    assert rated["a"].value > rated["b"].value > rated["c"].value
+    assert sum(r.value for r in rated.values()) / 3 == pytest.approx(1500)
+    for rating in rated.values():
+        assert rating.low <= rating.value <= rating.high
+
+
 def test_a_team_that_wins_everything_has_a_finite_rating() -> None:
     rated = ratings(made_up(("a", "b", 20, 0), ("a", "c", 20, 0), ("b", "c", 10, 10)))
     assert math.isfinite(rated["a"].value)
@@ -381,6 +399,35 @@ def test_how_each_team_plays_is_counted() -> None:
         assert passive.seconds > 0
 
 
+def test_how_each_team_plays_is_counted_lance_by_lance() -> None:
+    pairing = play_pairing(team("passive"), team("random"), seeds=range(5))
+    for result in (game for played in pairing.matches for game in played.games):
+        for play in result.play:
+            lances = play.lances.values()
+            # The lances add up to the counts of the whole game.
+            assert sum(lance.turns for lance in lances) == play.bet_turns
+            assert sum(lance.bets for lance in lances) == play.bets
+            assert sum(lance.ordagos for lance in lances) == play.ordagos
+            assert sum(lance.answers for lance in lances) == play.answers
+            assert sum(lance.raises for lance in lances) == play.raises
+            # A raise is a bet made in answer to one, and is accepting it too.
+            assert play.raises <= min(play.bets, play.accepted)
+        assert result.play[0].raises == 0
+    betting = play_pairing(team("random"), team("random-low"), seeds=range(3))
+    assert any(game.play[0].raises for m in betting.matches for game in m.games)
+
+
+def test_how_a_team_bets_in_each_lance_is_measured() -> None:
+    behaviour = standings(small_tournament())["random-low"].behaviour
+    assert set(behaviour.lances) == set(Lance)
+    assert behaviour.raises is not None and 0 < behaviour.raises < 1
+    for lance in behaviour.lances.values():
+        assert lance.bets is not None and 0 < lance.bets < 1
+    passive = standings(small_tournament())["passive"].behaviour
+    assert passive.raises == 0
+    assert all(lance.bets == 0 for lance in passive.lances.values())
+
+
 def test_a_bluff_is_a_bet_with_a_weak_hand() -> None:
     table = standings(small_tournament())
     # The hand-strength agent never bets without a strong hand; a random agent
@@ -414,6 +461,23 @@ def test_a_tournament_of_an_unknown_version_is_refused() -> None:
     text = tournament_to_json(small_tournament())
     with pytest.raises(ValueError):
         tournament_from_json(text.replace('"version": 2', '"version": 3'))
+
+
+def test_a_tournament_saved_before_the_lances_were_counted_is_read() -> None:
+    tournament = small_tournament()
+    data = json.loads(tournament_to_json(tournament))
+    data["version"] = 1
+    for pairing in data["pairings"]:
+        for match in pairing["matches"]:
+            for game in match["games"]:
+                for play in game["play"]:
+                    del play["lances"], play["raises"]
+    old = tournament_from_json(json.dumps(data))
+    game = old.pairings[0].matches[0].games[0]
+    assert game.play[0].lances == {}
+    assert game.play[0].raises == 0
+    # Everything the report showed before is the same.
+    assert report(old) == report(tournament)
 
 
 def test_a_saved_tournament_is_reported_again(

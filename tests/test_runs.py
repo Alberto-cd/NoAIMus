@@ -51,6 +51,22 @@ def test_a_run_log_is_read_back_as_it_was_written(tmp_path: Path) -> None:
     assert read.status == "finished"
 
 
+def test_a_league_plays_a_checkpoint_against_earlier_ones(tmp_path: Path) -> None:
+    path = tmp_path / "run.jsonl"
+    with log(path) as run:
+        first = run.checkpoint(0, "hand-strength", {})
+        second = run.checkpoint(1, "hand-strength", {"bet": 0.9})
+        before = run.seconds
+        league = run.league(second, [first])
+        # Like an evaluation, a league's time is left out of the run's.
+        assert run.seconds - before < 0.01
+        with pytest.raises(ValueError):
+            run.league(first, [])
+    assert league.tournament.teams == ("step 1", "step 0")
+    assert league.tournament.deals == QUICK.deals
+    assert load_run(path).leagues == (league,)
+
+
 def test_a_checkpoint_is_evaluated_against_the_reference_opponents(
     tmp_path: Path,
 ) -> None:
