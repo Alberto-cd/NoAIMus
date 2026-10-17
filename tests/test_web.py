@@ -2,6 +2,7 @@ import itertools
 import json
 import threading
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -90,7 +91,7 @@ def test_the_page_and_its_files_are_served() -> None:
     app = App()
     status, kind, body = app.handle("GET", "/")
     assert status == 200 and kind.startswith("text/html")
-    for name in ("app.js", "style.css"):
+    for name in ("app.js", "dashboard.js", "style.css"):
         assert f"/static/{name}".encode() in body
         assert app.handle("GET", f"/static/{name}")[0] == 200
     assert app.handle("GET", "/static/../app.py")[0] == 404
@@ -228,13 +229,14 @@ def test_the_server_answers_over_http() -> None:
 
 
 def test_serve_starts_the_web_app(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[int, bool]] = []
+    calls: list[tuple[int, bool, Path]] = []
     monkeypatch.setattr(
         "noaimus.runner.cli.serve",
-        lambda port, browser: calls.append((port, browser)),
+        lambda port, browser, runs: calls.append((port, browser, runs)),
     )
     main(["serve", "--port", "9000", "--no-browser"])
-    assert calls == [(9000, False)]
+    main(["serve", "--runs", "elsewhere"])
+    assert calls == [(9000, False, Path("runs")), (8000, True, Path("elsewhere"))]
 
 
 def test_cards_are_sent_by_number_and_suit() -> None:
