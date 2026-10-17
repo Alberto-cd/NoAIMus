@@ -64,7 +64,7 @@ Nothing is committed directly to `main` or `develop`; changes arrive through a p
 
 Branch names are lowercase and hyphenated: `feature/hand-comparison`, `release/0.1.0`, `hotfix/0.1.1`.
 
-Releases are tagged on `main` as `v<version>` using [semantic versioning](https://semver.org/). Until milestone 1 is done, versions stay at `0.x`.
+Releases are tagged on `main` as `v<version>` using [semantic versioning](https://semver.org/). Versions stay at `0.x` until 1.0.0, which ships with milestone 9; the [release plan](ROADMAP.md#releases) maps each version to its milestones.
 
 A feature from start to finish:
 
