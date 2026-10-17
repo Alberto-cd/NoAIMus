@@ -1,0 +1,193 @@
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from noaimus.agents import AGENTS
+from noaimus.runner import (
+    EvaluationSettings,
+    Team,
+    head_to_head,
+    load_run,
+    play_tournament,
+    ratings,
+    save,
+    save_tournament,
+    standings,
+    tournament_to_json,
+)
+from noaimus.runner.game import play_game
+from noaimus.training import TuningSettings, tune
+from noaimus.web import App
+from noaimus.web.dashboard import Library, evaluation_view, run_view, tournament_view
+
+EVALUATION = EvaluationSettings(opponents=("passive", "random"), deals=2, seed=4)
+
+
+def small_tournament() -> Any:
+    names = ("hand-strength", "random-low", "passive")
+    return play_tournament([Team(n, AGENTS[n]) for n in names], deals=4, seed=1)
+
+
+def small_run(path: Path) -> None:
+    settings = TuningSettings(
+        trials=2, deals=1, opponents=("passive",), checkpoint_every=1
+    )
+    tune(path, settings, seed=1, evaluation=EVALUATION)
+
+
+@pytest.fixture
+def runs(tmp_path: Path) -> Path:
+    """A runs directory with a run, a tournament, and files that are neither."""
+    small_run(tmp_path / "tuning.jsonl")
+    (tmp_path / "older").mkdir()
+    save_tournament(small_tournament(), tmp_path / "older" / "baselines.json")
+    agents = [AGENTS["passive"](seat) for seat in range(4)]
+    save(play_game(agents, seed=1), tmp_path / "game.json")
+    (tmp_path / "notes.json").write_text("not json", encoding="utf-8")
+    (tmp_path / "other.jsonl").write_text('{"type": "x"}\n', encoding="utf-8")
+    (tmp_path / ".hidden").mkdir()
+    save_tournament(small_tournament(), tmp_path / ".hidden" / "secret.json")
+    return tmp_path
+
+
+def get(app: App, path: str) -> tuple[int, dict[str, Any]]:
+    status, _, body = app.handle("GET", path)
+    return status, json.loads(body)
+
+
+def test_the_library_lists_run_logs_and_tournaments_only(runs: Path) -> None:
+    files = Library(runs).files()
+    assert {(f["name"], f["kind"]) for f in files} == {
+        ("tuning.jsonl", "run"),
+        ("older/baselines.json", "tournament"),
+    }
+
+
+def test_the_library_lists_the_most_recently_changed_first(runs: Path) -> None:
+    library = Library(runs)
+    os.utime(runs / "tuning.jsonl", (1000, 1000))
+    os.utime(runs / "older" / "baselines.json", (2000, 2000))
+    assert [f["name"] for f in library.files()] == [
+        "older/baselines.json",
+        "tuning.jsonl",
+    ]
+    os.utime(runs / "tuning.jsonl", (3000, 3000))
+    assert library.files()[0]["name"] == "tuning.jsonl"
+
+
+def test_without_a_directory_there_is_nothing_to_list(tmp_path: Path) -> None:
+    assert Library(None).files() == []
+    assert Library(tmp_path / "missing").files() == []
+
+
+def test_only_a_listed_file_is_opened(runs: Path) -> None:
+    library = Library(runs)
+    assert library.tournament("older/baselines.json") == small_tournament()
+    for name in ("game.json", ".hidden/secret.json", "../x.json", "tuning.jsonl"):
+        with pytest.raises(LookupError):
+            library.tournament(name)
+    with pytest.raises(LookupError):
+        library.run("older/baselines.json")
+
+
+def test_a_run_is_read_again_only_once_it_changes(runs: Path) -> None:
+    library = Library(runs)
+    run = library.run("tuning.jsonl")
+    assert library.run("tuning.jsonl") is run
+    with (runs / "tuning.jsonl").open("a", encoding="utf-8") as file:
+        file.write('{"type": "stats", "step": 9, "seconds": 1.0, "values": {}}\n')
+    assert library.run("tuning.jsonl").stats[-1].step == 9
+
+
+def test_a_tournament_view_has_the_numbers_of_the_report() -> None:
+    tournament = small_tournament()
+    view = tournament_view(tournament)
+    table, rated, pairs = (
+        standings(tournament),
+        ratings(tournament),
+        head_to_head(tournament),
+    )
+    names = [team["name"] for team in view["teams"]]
+    # Best first, as in the report.
+    assert names == sorted(tournament.teams, key=lambda t: -rated[t].value)
+    for team in view["teams"]:
+        name = team["name"]
+        assert team["rating"]["value"] == rated[name].value
+        assert team["win_rate"] == table[name].win_rate._asdict()
+        assert team["stones"] == table[name].stones
+        assert sum(team["lances"].values()) == pytest.approx(team["stones"])
+    for i, row in enumerate(names):
+        for j, column in enumerate(names):
+            cell = view["head_to_head"][i][j]
+            if row == column:
+                assert cell is None
+            else:
+                assert cell["win_rate"]["value"] == pairs[row, column].win_rate.value
+    json.dumps(view)
+
+
+def test_an_evaluation_is_seen_from_the_checkpoints_side(runs: Path) -> None:
+    run = load_run(runs / "tuning.jsonl")
+    view = evaluation_view(run, "step 2")
+    tournament = run.evaluations[-1].tournament
+    pairs = head_to_head(tournament)
+    assert view["checkpoint"] == "step 2"
+    assert [o["name"] for o in view["opponents"]] == ["passive", "random"]
+    for opponent in view["opponents"]:
+        assert opponent["stones"] == pairs["step 2", opponent["name"]].stones
+    overall = standings(tournament)["step 2"]
+    assert view["overall"]["win_rate"] == overall.win_rate._asdict()
+    with pytest.raises(LookupError):
+        evaluation_view(run, "step 7")
+
+
+def test_a_run_view_shows_how_far_the_run_has_got(runs: Path) -> None:
+    view = run_view(load_run(runs / "tuning.jsonl"))
+    assert (view["method"], view["status"], view["steps"]) == ("tuning", "finished", 2)
+    assert [c["id"] for c in view["checkpoints"]] == ["step 0", "step 1", "step 2"]
+    assert [e["checkpoint"] for e in view["evaluations"]] == [
+        "step 0",
+        "step 1",
+        "step 2",
+    ]
+    assert view["evaluation"]["opponents"] == ["passive", "random"]
+    json.dumps(view)
+
+
+def test_the_app_serves_the_dashboard(runs: Path) -> None:
+    app = App(runs)
+    status, files = get(app, "/api/files")
+    assert status == 200
+    assert files["root"] == str(runs)
+    status, run = get(app, "/api/run?file=tuning.jsonl")
+    assert status == 200 and run["kind"] == "run"
+    status, evaluation = get(
+        app, "/api/run/evaluation?file=tuning.jsonl&checkpoint=step%201"
+    )
+    assert status == 200 and evaluation["checkpoint"] == "step 1"
+    status, tournament = get(app, "/api/tournament?file=older%2Fbaselines.json")
+    assert status == 200 and len(tournament["teams"]) == 3
+
+
+def test_the_app_refuses_files_it_does_not_list(runs: Path) -> None:
+    app = App(runs)
+    assert get(app, "/api/tournament?file=..%2F..%2Fetc%2Fpasswd")[0] == 404
+    assert get(app, "/api/run?file=older%2Fbaselines.json")[0] == 404
+    assert get(app, "/api/run/evaluation?file=tuning.jsonl&checkpoint=x")[0] == 404
+    assert get(app, "/api/run")[0] == 400
+    assert get(App(), "/api/files")[1] == {"root": None, "files": []}
+
+
+def test_a_tournament_sent_by_the_page_is_shown() -> None:
+    tournament = small_tournament()
+    app = App()
+    status, _, body = app.handle(
+        "POST", "/api/tournament", tournament_to_json(tournament).encode()
+    )
+    assert status == 200
+    assert json.loads(body) == json.loads(json.dumps(tournament_view(tournament)))
+    status, _, body = app.handle("POST", "/api/tournament", b'{"seed": 1}')
+    assert status == 400

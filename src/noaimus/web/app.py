@@ -5,10 +5,21 @@ Everything is JSON over a handful of routes, all answered by `App.handle`:
     GET  /                the page
     GET  /static/<file>   its scripts and styles
     GET  /api/options     the agents that can be chosen
+    GET  /api/files       the run logs and saved tournaments the dashboard can open
+    GET  /api/run?file=<name>
+                          a run log: its settings, progress and checkpoints
+    GET  /api/run/evaluation?file=<name>&checkpoint=<id>
+                          the evaluation of one of its checkpoints
+    GET  /api/tournament?file=<name>
+                          a saved tournament
+    POST /api/tournament  the same, for a tournament sent by the page
     POST /api/watch       play a game between agents and return all of it
     POST /api/replay      tell a saved game record
     POST /api/play        start a game against agents
     POST /api/play/<id>   take the person's action, and let the agents answer
+
+Run logs and tournaments are found in the directory the app is given, and in
+the directories below it; see `dashboard.py`.
 
 A watched or replayed game is sent whole, as frames (see `table.py`), so the page
 can step through it in either direction. A game being played is sent as it goes:
@@ -22,7 +33,9 @@ import threading
 import uuid
 from collections import OrderedDict
 from importlib import resources
+from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 from noaimus.agents import AGENTS
 from noaimus.engine import Action, GameConfig, Kings
@@ -35,6 +48,14 @@ from noaimus.runner.log import (
     from_json,
     to_json,
 )
+from noaimus.runner.results import decode_tournament
+from noaimus.web.dashboard import (
+    FileError,
+    Library,
+    evaluation_view,
+    run_view,
+    tournament_view,
+)
 from noaimus.web.table import Table
 
 # Games being played, oldest first. The oldest are dropped past this many.
@@ -42,8 +63,12 @@ _MAX_GAMES = 32
 
 _STATIC = {
     "app.js": "text/javascript",
+    "dashboard.js": "text/javascript",
     "style.css": "text/css",
 }
+
+# The dashboard's routes that read the files in the runs directory.
+_DASHBOARD = {"/api/files", "/api/run", "/api/run/evaluation", "/api/tournament"}
 
 type Response = tuple[int, str, bytes]
 
@@ -122,18 +147,23 @@ class PlayedGame:
 
 
 class App:
-    """Answers the page's requests. Safe to call from several threads."""
+    """Answers the page's requests. Safe to call from several threads.
 
-    def __init__(self) -> None:
+    `runs` is the directory of run logs and tournaments for the dashboard.
+    """
+
+    def __init__(self, runs: Path | None = None) -> None:
         self._games: OrderedDict[str, PlayedGame] = OrderedDict()
         self._lock = threading.Lock()
+        self._library = Library(runs)
+        self._library_lock = threading.Lock()
 
     def handle(self, method: str, path: str, body: bytes = b"") -> Response:
         """The status, content type and body that answer a request."""
-        path = path.split("?", 1)[0]
+        path, _, query = path.partition("?")
         try:
             if method == "GET":
-                return self._get(path)
+                return self._get(path, parse_qs(query))
             if method == "POST":
                 try:
                     data = json.loads(body or b"{}")
@@ -144,11 +174,13 @@ class App:
                 return _json(self._post(path, data))
         except RequestError as error:
             return _json({"error": str(error)}, 400)
+        except FileError as error:
+            return _json({"error": str(error)}, 404)
         except NotFoundError:
             return _json({"error": "not found"}, 404)
         return _json({"error": "method not allowed"}, 405)
 
-    def _get(self, path: str) -> Response:
+    def _get(self, path: str, query: dict[str, list[str]]) -> Response:
         if path == "/":
             return 200, "text/html; charset=utf-8", _static("index.html")
         if path.startswith("/static/"):
@@ -158,6 +190,23 @@ class App:
             return 200, f"{_STATIC[name]}; charset=utf-8", _static(name)
         if path == "/api/options":
             return _json({"agents": list(AGENTS)})
+        if path in _DASHBOARD:
+            with self._library_lock:
+                return _json(self._dashboard(path, query))
+        raise NotFoundError(path)
+
+    def _dashboard(self, path: str, query: dict[str, list[str]]) -> dict[str, Any]:
+        library = self._library
+        if path == "/api/files":
+            root = None if library.root is None else str(library.root)
+            return {"root": root, "files": library.files()}
+        name = _query(query, "file")
+        if path == "/api/run":
+            return run_view(library.run(name))
+        if path == "/api/run/evaluation":
+            return evaluation_view(library.run(name), _query(query, "checkpoint"))
+        if path == "/api/tournament":
+            return tournament_view(library.tournament(name))
         raise NotFoundError(path)
 
     def _post(self, path: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -167,6 +216,12 @@ class App:
             return self._replay(data)
         if path == "/api/play":
             return self._start(data)
+        if path == "/api/tournament":
+            try:
+                tournament = decode_tournament(data)
+            except (KeyError, TypeError, ValueError) as error:
+                raise RequestError("that file is not a saved tournament") from error
+            return tournament_view(tournament)
         if path.startswith("/api/play/"):
             return self._act(path.removeprefix("/api/play/"), data)
         raise NotFoundError(path)
@@ -245,6 +300,13 @@ def _told(record: GameRecord, names: list[str]) -> dict[str, Any]:
         "frames": table.frames,
         "record": json.loads(to_json(record)),
     }
+
+
+def _query(query: dict[str, list[str]], field: str) -> str:
+    values = query.get(field)
+    if not values:
+        raise RequestError(f"the request does not say which {field}")
+    return values[0]
 
 
 def _agent(data: dict[str, Any], field: str) -> str:

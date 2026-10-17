@@ -2,6 +2,7 @@
 
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from noaimus.web.app import App
 
@@ -9,9 +10,14 @@ from noaimus.web.app import App
 _MAX_BODY = 4 * 1024 * 1024
 
 
-def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
-    """A server for the app, not yet started. Port 0 picks a free port."""
-    app = App()
+def make_server(
+    host: str = "127.0.0.1", port: int = 8000, *, runs: Path | None = None
+) -> ThreadingHTTPServer:
+    """A server for the app, not yet started. Port 0 picks a free port.
+
+    `runs` is the directory the dashboard finds run logs and tournaments in.
+    """
+    app = App(runs)
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -39,9 +45,15 @@ def make_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServe
     return ThreadingHTTPServer((host, port), Handler)
 
 
-def serve(host: str = "127.0.0.1", port: int = 8000, *, browser: bool = True) -> None:
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    *,
+    browser: bool = True,
+    runs: Path | None = None,
+) -> None:
     """Serve the app until interrupted, opening it in the browser if asked."""
-    with make_server(host, port) as server:
+    with make_server(host, port, runs=runs) as server:
         url = f"http://{host}:{server.server_address[1]}/"
         print(f"NoAIMus is at {url}. Press Ctrl+C to stop.")
         if browser:
