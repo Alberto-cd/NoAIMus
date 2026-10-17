@@ -95,6 +95,8 @@ Tune the hand-strength agent's thresholds, logging the run as it goes. The log h
 uv run noaimus tune runs/hand-strength.jsonl --trials 100 --seed 1
 ```
 
+`noaimus serve` shows the runs and tournaments saved in `runs/` in its Dashboard tab: the ranking with its intervals, the head-to-head matrix as a heatmap, the stones won in each lance, and the evaluation of every checkpoint of a run.
+
 To set up a development environment, see [CONTRIBUTING.md](CONTRIBUTING.md#setup).
 
 ## License

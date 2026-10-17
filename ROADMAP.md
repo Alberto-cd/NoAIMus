@@ -63,12 +63,12 @@ Shows how agents improve while they train and how they compare once evaluated, s
 
 - [x] Run log: a file that a training run appends to as it goes, with its config, seed, steps, metrics and checkpoints
 - [x] Evaluation during training: every few checkpoints, a fixed tournament against the reference opponents, on the same duplicate deals so curves from different runs can be compared
-- [ ] Dashboard page in the browser app that opens run logs and saved tournaments
+- [x] Dashboard page in the browser app that opens run logs and saved tournaments
 - [ ] Training curves: win rate with its confidence band and stones per hand against each reference opponent, by step and by time
 - [ ] Neural agents: loss, policy entropy and the other training statistics
 - [ ] Tuning: fitness per generation or trial, and how each parameter moves
 - [ ] Self-play: rating of each checkpoint against earlier ones, and which agents are in the opponent pool over time
-- [ ] Evaluation: ranking with intervals, the head-to-head matrix as a heatmap and the per-lance breakdown, for any saved tournament
+- [x] Evaluation: ranking with intervals, the head-to-head matrix as a heatmap and the per-lance breakdown, for any saved tournament
 - [ ] Way of playing over training: how often an agent cuts mus, bets, raises and goes órdago in each lance, so changes in style show next to changes in strength
 - [ ] Comparing runs: curves from several runs or seeds on the same chart
 - [ ] Live updates while a run is in progress
