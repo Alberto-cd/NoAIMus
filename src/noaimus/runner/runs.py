@@ -109,6 +109,19 @@ class Evaluation:
 
 
 @dataclass(frozen=True, slots=True)
+class League:
+    """A checkpoint of a self-play run against earlier ones, at its step.
+
+    The ratings of a run's checkpoints are fitted to all its leagues together.
+    """
+
+    checkpoint: str
+    step: int
+    seconds: float
+    tournament: Tournament
+
+
+@dataclass(frozen=True, slots=True)
 class Pool:
     """The opponents a self-play run trains against from a step on."""
 
@@ -136,6 +149,7 @@ class Run:
     trials: tuple[Trial, ...] = ()
     checkpoints: tuple[Checkpoint, ...] = ()
     evaluations: tuple[Evaluation, ...] = ()
+    leagues: tuple[League, ...] = ()
     pools: tuple[Pool, ...] = ()
     # How the run ended, "finished", "stopped" or "failed", and after how many
     # seconds. None while it is still going, or if it died without saying.
@@ -253,6 +267,36 @@ class RunLog:
         )
         return evaluation
 
+    def league(self, checkpoint: Checkpoint, earlier: Sequence[Checkpoint]) -> League:
+        """Play the checkpoint against earlier ones and log it.
+
+        The league is played on the evaluation's deals, and its time is left
+        out of the run's like an evaluation's.
+        """
+        if not earlier:
+            raise ValueError("a league takes at least one earlier checkpoint")
+        started = time.monotonic()
+        tournament = play_evaluation(
+            checkpoint.team(),
+            [other.team() for other in earlier],
+            self.config,
+            deals=self.evaluation.deals,
+            seed=self.evaluation.seed,
+            best_of=self.evaluation.best_of,
+        )
+        self._evaluating += time.monotonic() - started
+        league = League(checkpoint.id, checkpoint.step, checkpoint.seconds, tournament)
+        self._write(
+            {
+                "type": "league",
+                "checkpoint": league.checkpoint,
+                "step": league.step,
+                "seconds": league.seconds,
+                "tournament": encode_tournament(tournament),
+            }
+        )
+        return league
+
     def pool(self, step: int, members: Sequence[str]) -> Pool:
         pool = Pool(step, self.seconds, tuple(members))
         self._write({"type": "pool", **asdict(pool), "members": list(members)})
@@ -290,7 +334,8 @@ def run_from_text(text: str) -> Run:
         raise ValueError(f"unknown run log version {header['version']}")
     evaluation = header["evaluation"]
     found: dict[str, list[Any]] = {
-        kind: [] for kind in ("stats", "trial", "checkpoint", "evaluation", "pool")
+        kind: []
+        for kind in ("stats", "trial", "checkpoint", "evaluation", "league", "pool")
     }
     status, seconds = None, None
     for record in records[1:]:
@@ -316,6 +361,7 @@ def run_from_text(text: str) -> Run:
         trials=tuple(found["trial"]),
         checkpoints=tuple(found["checkpoint"]),
         evaluations=tuple(found["evaluation"]),
+        leagues=tuple(found["league"]),
         pools=tuple(found["pool"]),
         status=status,
         seconds=seconds,
@@ -334,8 +380,9 @@ def _decode(kind: str, record: dict[str, Any]) -> object:
             return Trial(**record)
         case "checkpoint":
             return Checkpoint(**record)
-        case "evaluation":
-            return Evaluation(
+        case "evaluation" | "league":
+            played = Evaluation if kind == "evaluation" else League
+            return played(
                 record["checkpoint"],
                 record["step"],
                 record["seconds"],

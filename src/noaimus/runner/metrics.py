@@ -128,8 +128,31 @@ def ratings(tournament: Tournament) -> dict[str, Estimate]:
     deals drawn again at random, with replacement. It follows from the
     tournament's seed, like everything else.
     """
-    # Per deal, the matches each team won against each other.
-    deals: list[dict[tuple[str, str], int]] = []
+    return _ratings(
+        tournament.teams,
+        _deals(tournament),
+        random.Random(f"ratings of tournament {tournament.seed}"),
+    )
+
+
+def pooled_ratings(tournaments: Sequence[Tournament]) -> dict[str, Estimate]:
+    """One set of ratings for the teams of several tournaments, fitted together.
+
+    The tournaments may have different teams, as long as every team is linked
+    to every other through the matches played. With a single tournament, the
+    ratings are those of `ratings`.
+    """
+    if len(tournaments) == 1:
+        return ratings(tournaments[0])
+    teams = tuple(dict.fromkeys(team for t in tournaments for team in t.teams))
+    deals = [deal for tournament in tournaments for deal in _deals(tournament)]
+    seeds = ", ".join(str(tournament.seed) for tournament in tournaments)
+    return _ratings(teams, deals, random.Random(f"ratings of tournaments {seeds}"))
+
+
+def _deals(tournament: Tournament) -> list[dict[tuple[str, str], int]]:
+    """Per deal, the matches each team won against each other."""
+    deals = []
     for deal in range(tournament.deals):
         won = dict.fromkeys(
             ((p.teams[i], p.teams[1 - i]) for p in tournament.pairings for i in (0, 1)),
@@ -140,14 +163,18 @@ def ratings(tournament: Tournament) -> dict[str, Estimate]:
                 winner = match.winner
                 won[pairing.teams[winner], pairing.teams[1 - winner]] += 1
         deals.append(won)
-    fitted = _fit(tournament.teams, deals)
-    rng = random.Random(f"ratings of tournament {tournament.seed}")
-    drawn = [
-        _fit(tournament.teams, rng.choices(deals, k=len(deals)))
-        for _ in range(_RESAMPLES)
-    ]
+    return deals
+
+
+def _ratings(
+    teams: Sequence[str],
+    deals: Sequence[Mapping[tuple[str, str], int]],
+    rng: random.Random,
+) -> dict[str, Estimate]:
+    fitted = _fit(teams, deals)
+    drawn = [_fit(teams, rng.choices(deals, k=len(deals))) for _ in range(_RESAMPLES)]
     result = {}
-    for team in tournament.teams:
+    for team in teams:
         spread = sorted(ratings[team] for ratings in drawn)
         low = spread[round(0.025 * (_RESAMPLES - 1))]
         high = spread[round(0.975 * (_RESAMPLES - 1))]
@@ -158,13 +185,21 @@ def ratings(tournament: Tournament) -> dict[str, Estimate]:
 def _fit(
     teams: Sequence[str], deals: Sequence[Mapping[tuple[str, str], int]]
 ) -> dict[str, float]:
-    """The Bradley-Terry ratings for the matches won on the deals."""
-    wins = {pair: 0.5 + sum(deal[pair] for deal in deals) for pair in deals[0]}
+    """The Bradley-Terry ratings for the matches won on the deals.
+
+    A deal holds the pairs of teams that played on it; a resampled set of deals
+    may leave a pair out, or a team, whose rating then stays where it starts.
+    """
+    pairs = dict.fromkeys(pair for deal in deals for pair in deal)
+    wins = {pair: 0.5 + sum(deal.get(pair, 0) for deal in deals) for pair in pairs}
     strengths = dict.fromkeys(teams, 1.0)
     for _ in range(1000):
         updated = {}
         for team in teams:
             rivals = [other for other in teams if (team, other) in wins]
+            if not rivals:
+                updated[team] = strengths[team]
+                continue
             won = sum(wins[team, other] for other in rivals)
             played = sum(
                 (wins[team, other] + wins[other, team])
