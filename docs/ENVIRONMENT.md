@@ -51,7 +51,7 @@ Agents act one at a time. Two points of the rules need to be made sequential:
 
 ## Observations
 
-An observation is a structured, immutable object holding everything a player at the table would legitimately know. Encoding it as a vector for neural agents is left to milestone 5.
+An observation is a structured, immutable object holding everything a player at the table would legitimately know. Encoding it as a vector for neural agents is left to milestone 7.
 
 | Item | Notes |
 | --- | --- |
@@ -138,4 +138,4 @@ The app uses the standard library only: `http.server` on the Python side, and pl
 | Decision | Options | Notes |
 | --- | --- | --- |
 | Señas | Not modelled, or an optional signalling channel between partners | Changes the game substantially; best treated as a later experiment. |
-| Engine performance | Pure high-level implementation, or a vectorised / compiled core | Decide once the first training runs show how many hands per second are needed. |
+| Engine performance | Pure high-level implementation, or a vectorised / compiled core | Decide once the first search or training runs show how many hands per second are needed. |
