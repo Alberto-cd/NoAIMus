@@ -5,13 +5,13 @@ See "Metrics" in docs/STRATEGIES.md.
 
 import math
 import random
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, fields
 from statistics import fmean, variance
 from typing import NamedTuple
 
 from noaimus.engine import Lance
-from noaimus.runner.tournament import Pairing, Play, Tournament
+from noaimus.runner.tournament import LancePlay, Pairing, Play, Tournament
 
 # The normal quantile for a 95% interval.
 _Z = 1.96
@@ -28,6 +28,18 @@ class Estimate(NamedTuple):
 
 
 @dataclass(frozen=True, slots=True)
+class LanceBehaviour:
+    """How a team bets in one lance. A rate is None if it never had the occasion."""
+
+    # Of its turns to speak in the lance, how often it bet or raised, and how
+    # often with an órdago.
+    bets: float | None
+    ordagos: float | None
+    # Of the bets it had to answer in the lance, how many it raised.
+    raises: float | None
+
+
+@dataclass(frozen=True, slots=True)
 class Behaviour:
     """How a team plays. A rate is None if the team never had the occasion."""
 
@@ -40,10 +52,14 @@ class Behaviour:
     # Of its bets, how many it made with a hand that would lose to most of those
     # it may meet.
     bluffs: float | None
-    # Of the bets it had to answer, how many it accepted or raised.
+    # Of the bets it had to answer, how many it accepted or raised, and how many
+    # it raised.
     accepts: float | None
     # The seconds it takes to choose an action.
     seconds: float
+    raises: float | None = None
+    # The same, lance by lance.
+    lances: Mapping[Lance, LanceBehaviour] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,11 +213,15 @@ def _standing(sides: Sequence[tuple[Pairing, int]]) -> Standing:
 
 
 def _behaviour(plays: Sequence[Play]) -> Behaviour:
-    total = {f.name: sum(getattr(play, f.name) for play in plays) for f in fields(Play)}
-
-    def rate(count: str, out_of: str) -> float | None:
-        return total[count] / total[out_of] if total[out_of] else None
-
+    total = _total(plays, [f.name for f in fields(Play) if f.name != "lances"])
+    rate = _rate(total)
+    by_lance = {
+        lance: _total(
+            [play.lances[lance] for play in plays if lance in play.lances],
+            [f.name for f in fields(LancePlay)],
+        )
+        for lance in Lance
+    }
     return Behaviour(
         mus=rate("mus", "mus_turns"),
         bets=rate("bets", "bet_turns"),
@@ -209,4 +229,24 @@ def _behaviour(plays: Sequence[Play]) -> Behaviour:
         bluffs=rate("bluffs", "bets"),
         accepts=rate("accepted", "answers"),
         seconds=total["seconds"] / total["decisions"],
+        raises=rate("raises", "answers"),
+        lances={
+            lance: LanceBehaviour(
+                bets=_rate(counts)("bets", "turns"),
+                ordagos=_rate(counts)("ordagos", "turns"),
+                raises=_rate(counts)("raises", "answers"),
+            )
+            for lance, counts in by_lance.items()
+        },
     )
+
+
+def _total(counts: Sequence[object], names: Sequence[str]) -> dict[str, float]:
+    return {name: sum(getattr(count, name) for count in counts) for name in names}
+
+
+def _rate(total: Mapping[str, float]) -> Callable[[str, str], float | None]:
+    def rate(count: str, out_of: str) -> float | None:
+        return total[count] / total[out_of] if total[out_of] else None
+
+    return rate

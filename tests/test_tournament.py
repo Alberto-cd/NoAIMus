@@ -413,7 +413,7 @@ def test_a_tournament_survives_being_written_as_json(tmp_path: Path) -> None:
 def test_a_tournament_of_an_unknown_version_is_refused() -> None:
     text = tournament_to_json(small_tournament())
     with pytest.raises(ValueError):
-        tournament_from_json(text.replace('"version": 1', '"version": 2'))
+        tournament_from_json(text.replace('"version": 2', '"version": 3'))
 
 
 def test_a_saved_tournament_is_reported_again(

@@ -5,6 +5,7 @@ from noaimus.runner.log import from_json, load, save, to_json
 from noaimus.runner.metrics import (
     Behaviour,
     Estimate,
+    LanceBehaviour,
     Standing,
     head_to_head,
     ratings,
@@ -35,6 +36,7 @@ from noaimus.runner.runs import (
 )
 from noaimus.runner.tournament import (
     GameResult,
+    LancePlay,
     MatchResult,
     Pairing,
     Play,
@@ -54,6 +56,8 @@ __all__ = [
     "EvaluationSettings",
     "GameRecord",
     "GameResult",
+    "LanceBehaviour",
+    "LancePlay",
     "MatchResult",
     "Pairing",
     "Play",
