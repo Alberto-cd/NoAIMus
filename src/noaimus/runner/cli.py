@@ -152,10 +152,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     web.add_argument(
         "--no-browser", action="store_true", help="do not open the browser"
     )
+    web.add_argument(
+        "--runs",
+        type=Path,
+        default=Path("runs"),
+        help="where the dashboard finds run logs and saved tournaments "
+        "(default: %(default)s)",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "serve":
-        serve(port=args.port, browser=not args.no_browser)
+        serve(port=args.port, browser=not args.no_browser, runs=args.runs)
         return
     if args.command == "replay":
         print_replay(load(args.log))
