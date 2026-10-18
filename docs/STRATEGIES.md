@@ -1,6 +1,6 @@
 # Strategies
 
-This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the rule-based baselines, the evaluation and a first tuning run are implemented.
+This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the rule-based baselines, the evaluation and tuning are implemented.
 
 A strategy is anything that, given what a player can see and the legal actions, picks an action. See [ENVIRONMENT.md](ENVIRONMENT.md) for what an agent observes and can do.
 
@@ -70,17 +70,17 @@ The quantity being optimised is noisy — it is a win rate estimated from a fini
 
 ### Tuning
 
-A first, small tuning run is implemented, mostly to give the [run log](#run-logs) and the training dashboard a real run to show. It tunes the five thresholds of the hand-strength agent with a (1+1) evolution strategy:
+`noaimus tune` tunes a parametrised agent, `hand-strength` or `expert`, starting from its default parameters. The search works on each parameter as a share of the values it may take, so a step means as much for a probability as for a number of stones. Every set of parameters is played against a mixed pool of opponents, by default `random-low`, `hand-strength` and `expert`. The fitness is the stones won per hand, which has less variance than the win rate. Two optimisers are available:
 
-- Each trial adds Gaussian noise, of standard deviation `--step-size`, to every threshold of the best set found so far, keeping each between 0 and 1.
-- The new set and the best are played on the same deals, fresh for every trial, against a mixed pool of opponents: by default `random-low`, `hand-strength` and `expert`. Playing both on the same deals cancels most of the luck that would otherwise decide which is kept.
-- The fitness is the stones won per hand, which has less variance than the win rate. The new set is kept if it wins more.
+- **(1+1) evolution strategy**, `--method 1+1-es`, the default. Each trial adds Gaussian noise of standard deviation `--step-size` to every parameter of the best set so far, keeping each in its range. The new set and the best are played on the same deals, fresh for every trial, and the new set is kept if it wins more. Playing both on the same deals cancels most of the luck that would otherwise decide which is kept.
+- **CMA-ES**, `--method cma-es`, which follows Hansen's tutorial with its default settings. Each generation draws `--population` sets around a mean (by default 4 + 3 ln n for n parameters), plays them all and the mean on the same deals, fresh for every generation, and moves the mean towards the sets that did best. It also learns how far to step and which parameters to move together. A parameter drawn outside its range is reflected back into it, so one that starts at an edge, like the expert's bluffs at 0, can move away from it. The mean is the run's best guess: it is what the run keeps and checkpoints. A generation's sets are played in `--workers` processes side by side, and the run is the same with any number of them.
 
 ```sh
 uv run noaimus tune runs/hand-strength.jsonl --trials 100 --seed 1
+uv run noaimus tune runs/expert.jsonl --method cma-es --generations 100 --seed 1
 ```
 
-A checkpoint of the best set is taken every `--checkpoint-every` trials, and every `--evaluate-every` checkpoints is evaluated; the untuned agent and the final checkpoint are always both.
+A checkpoint is taken every `--checkpoint-every` trials or generations, and every `--evaluate-every` checkpoints is evaluated; the untuned agent and the final checkpoint are always both. The evaluation opponents include `random` and `passive`, which the default pool leaves out, so a tuned agent is also measured against opponents it was not tuned against.
 
 ## Training
 

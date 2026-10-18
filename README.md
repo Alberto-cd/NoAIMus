@@ -89,10 +89,11 @@ uv run noaimus tournament --seed 1 --save results.json
 uv run noaimus report results.json
 ```
 
-Tune the hand-strength agent's thresholds, logging the run as it goes. The log holds every trial, checkpoint and evaluation; see [docs/STRATEGIES.md](docs/STRATEGIES.md#run-logs):
+Tune a parametrised agent, logging the run as it goes: the hand-strength agent's thresholds with a (1+1) evolution strategy, or the expert's parameters with CMA-ES. The log holds every trial, checkpoint and evaluation; see [docs/STRATEGIES.md](docs/STRATEGIES.md#tuning):
 
 ```sh
 uv run noaimus tune runs/hand-strength.jsonl --trials 100 --seed 1
+uv run noaimus tune runs/expert.jsonl --method cma-es --generations 100 --seed 1
 ```
 
 `noaimus serve` shows the runs and tournaments saved in `runs/` in its Dashboard tab: the ranking with its intervals, the head-to-head matrix as a heatmap, the stones won in each lance, and the evaluation of every checkpoint of a run.
