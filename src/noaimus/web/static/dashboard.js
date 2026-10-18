@@ -525,13 +525,15 @@ function curvesHtml(run) {
 
 function tuningHtml(run) {
   if (!run.trials.length) return "";
+  const wins = run.settings.fitness === "wins";
+  const measure = wins ? "The share of matches" : "The stones per hand";
   const x = AXES[dash.axis];
   const fitness = lineChart({
     series: [
       { name: "Kept", colour: category(0), line: false, dot: true, points: run.trials.filter((t) => t.accepted).map((t) => ({ x: xOf(t), y: t.fitness })) },
       { name: "Not kept", colour: "var(--viz-axis)", line: false, dot: true, faint: true, points: run.trials.filter((t) => !t.accepted).map((t) => ({ x: xOf(t), y: t.fitness })) },
     ],
-    x, y: { format: (v) => signed(v, 2), reference: 0 },
+    x, y: wins ? { format: (v) => pct(v, 0), reference: 0.5 } : { format: (v) => signed(v, 2), reference: 0 },
     size: "wide",
   });
   const names = Object.keys(run.best[0]?.params || run.trials[0].params);
@@ -548,8 +550,8 @@ function tuningHtml(run) {
     }),
   )).join("");
   const about = run.settings.optimiser === "cma-es"
-    ? "The stones per hand each set of parameters won against the tuning opponents. Every set of a generation is played on the same deals, with the mean they were drawn around; the mean is kept, and moved towards the sets that did best."
-    : "The stones per hand each set of parameters won against the tuning opponents. A set is kept when it beats the best so far on the same deals; each trial is played on deals of its own.";
+    ? `${measure} each set of parameters won against the tuning opponents. Every set of a generation is played on the same deals, with the mean they were drawn around; the mean is kept, and moved towards the sets that did best.`
+    : `${measure} each set of parameters won against the tuning opponents. A set is kept when it beats the best so far on the same deals; each trial is played on deals of its own.`;
   return `${chartCard("Fitness of each trial", about, fitness, true)}
     <h3 class="group">How each parameter moves</h3>
     <div class="dash-grid small">${params}</div>`;
