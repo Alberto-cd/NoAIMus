@@ -24,7 +24,9 @@ The expert heuristic plays its own hand well and does nothing else. On top of ha
 - **The score.** It never declines a bet when that would hand over the game. It accepts an órdago when its chance of winning the lance is better than its chance of winning the game by declining, estimated from the stones each pair still needs; and it calls órdago itself with a good hand when the game is nearly lost.
 - **Discarding.** It values a hand as the stones it should bring in against two random opposing hands, cuts the mus with a hand in roughly the best third, and otherwise throws the cards that leave it the best hand on average after the draw. Keeping the kings, or two kings and an as, follows from that rather than being a rule.
 
-It does not bluff, and it ignores what its partner may hold and what the others did earlier in the hand. Its thresholds are set by hand, not tuned: its results barely change when any one of them is moved, and tuning them is the job of the [optimization](#optimization) strategies.
+It ignores what its partner may hold and what the others did earlier in the hand. As a baseline it does not bluff.
+
+Every number it plays by is a parameter: the stones a hand must be worth to cut the mus, the thresholds for betting, stealing as the last to speak, raising and calling órdago, the margin over the break-even odds it needs to accept, the stake above which it stops raising, how strong it takes a bettor's hand to be and how often it takes them to bluff, and how fast its chance of winning the game falls with the stones it is behind. One more parameter per lance sets how often it bets anyway with a hand it would pass with; these bluffs are drawn from the agent's seed, so a game can still be played again. The defaults are set by hand and never bluff, and they are what `expert` plays. Its results barely change when any one of them is moved, so tuning them together is the job of the [optimization](#optimization) strategies.
 
 ## Reinforcement learning
 
