@@ -265,5 +265,5 @@ def test_the_expert_plays_legal_games_with_any_parameters_in_range() -> None:
 def test_the_tuned_expert_beats_the_expert() -> None:
     tuned, expert = (Team(name, AGENTS[name]) for name in ("tuned-expert", "expert"))
     pairing = play_pairing(tuned, expert, seeds=range(200))
-    # About 61% of 400; 55% would be well outside the run's interval.
+    # About 61% of 400; 55% would be well outside its measured interval.
     assert sum(match.winner == 0 for match in pairing.matches) > 220
