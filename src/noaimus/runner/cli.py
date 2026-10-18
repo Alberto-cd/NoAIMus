@@ -1,12 +1,12 @@
 """The `noaimus` command."""
 
 import argparse
+import os
 import random
 from collections.abc import Sequence
-from dataclasses import asdict
 from pathlib import Path
 
-from noaimus.agents import AGENTS, HumanAgent
+from noaimus.agents import AGENTS, TUNABLE, HumanAgent
 from noaimus.engine import Action, GameConfig, Kings
 from noaimus.env import (
     Agent,
@@ -22,7 +22,7 @@ from noaimus.runner.report import report
 from noaimus.runner.results import load_tournament, save_tournament
 from noaimus.runner.runs import REFERENCE, EvaluationSettings, Trial
 from noaimus.runner.tournament import Team, play_tournament
-from noaimus.training import TuningSettings, tune
+from noaimus.training import CmaSettings, TuningSettings, tune
 from noaimus.web import serve
 
 
@@ -73,46 +73,80 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
 
     tuning = commands.add_parser(
-        "tune", help="tune the hand-strength agent's thresholds, logging the run"
+        "tune", help="tune a parametrised agent, logging the run"
     )
     tuning.add_argument("log", type=Path, help="file to log the run to")
-    defaults = TuningSettings()
+    one, cma = TuningSettings(), CmaSettings()
     tuning.add_argument(
-        "--trials", type=int, default=defaults.trials, help="default: %(default)s"
+        "--method",
+        choices=("1+1-es", "cma-es"),
+        default="1+1-es",
+        help="default: %(default)s",
+    )
+    tuning.add_argument(
+        "--agent",
+        choices=TUNABLE,
+        help="default: hand-strength for 1+1-es, expert for cma-es",
+    )
+    tuning.add_argument(
+        "--trials",
+        type=int,
+        default=one.trials,
+        help="for 1+1-es (default: %(default)s)",
+    )
+    tuning.add_argument(
+        "--generations",
+        type=int,
+        default=cma.generations,
+        help="for cma-es (default: %(default)s)",
+    )
+    tuning.add_argument(
+        "--population",
+        type=int,
+        default=cma.population,
+        help="points per generation, for cma-es (default: 4 + 3 ln n for n parameters)",
     )
     tuning.add_argument(
         "--deals",
         type=int,
-        default=defaults.deals,
-        help="deals per trial, each played twice (default: %(default)s)",
+        default=one.deals,
+        help="deals per trial or generation, each played twice (default: %(default)s)",
     )
     tuning.add_argument(
         "--opponents",
         nargs="+",
         choices=AGENTS,
-        default=list(defaults.opponents),
+        default=list(one.opponents),
         metavar="AGENT",
         help="the agents to tune against (default: %(default)s)",
     )
     tuning.add_argument(
         "--step-size",
         type=float,
-        default=defaults.step_size,
-        help="how far each trial moves the thresholds (default: %(default)s)",
+        help="how far the search moves each parameter, as a share of its range "
+        f"(default: {one.step_size} for 1+1-es, {cma.step_size} to start with "
+        "for cma-es)",
     )
     tuning.add_argument(
         "--checkpoint-every",
         type=int,
-        default=defaults.checkpoint_every,
-        metavar="TRIALS",
+        default=one.checkpoint_every,
+        metavar="STEPS",
         help="default: %(default)s",
     )
     tuning.add_argument(
         "--evaluate-every",
         type=int,
-        default=defaults.evaluate_every,
+        default=one.evaluate_every,
         metavar="CHECKPOINTS",
         help="default: %(default)s",
+    )
+    tuning.add_argument(
+        "--workers",
+        type=int,
+        default=os.cpu_count() or 1,
+        help="processes to play a cma-es generation in; the run is the same with "
+        "any number (default: %(default)s)",
     )
     reference = EvaluationSettings()
     tuning.add_argument(
@@ -222,14 +256,23 @@ def tune_agent(
 ) -> None:
     if args.log.exists():
         parser.error(f"{args.log} already exists")
+    shared = {
+        "deals": args.deals,
+        "opponents": tuple(dict.fromkeys(args.opponents)),
+        "checkpoint_every": args.checkpoint_every,
+        "evaluate_every": args.evaluate_every,
+    }
+    if args.agent is not None:
+        shared["agent"] = args.agent
+    if args.step_size is not None:
+        shared["step_size"] = args.step_size
     try:
-        settings = TuningSettings(
-            trials=args.trials,
-            deals=args.deals,
-            opponents=tuple(dict.fromkeys(args.opponents)),
-            step_size=args.step_size,
-            checkpoint_every=args.checkpoint_every,
-            evaluate_every=args.evaluate_every,
+        settings: TuningSettings | CmaSettings = (
+            CmaSettings(
+                generations=args.generations, population=args.population, **shared
+            )
+            if args.method == "cma-es"
+            else TuningSettings(trials=args.trials, **shared)
         )
         evaluation = EvaluationSettings(
             opponents=tuple(dict.fromkeys(args.evaluation_opponents)),
@@ -241,6 +284,11 @@ def tune_agent(
     print(f"Seed {seed}. Logging to {args.log}.")
 
     def on_trial(trial: Trial) -> None:
+        if isinstance(settings, CmaSettings):
+            if trial.accepted:
+                mean = f"mean {trial.fitness:+.3f} stones/hand"
+                print(f"  generation {trial.step:>4}  {mean}")
+            return
         kept = "kept" if trial.accepted else "    "
         print(f"  trial {trial.step:>4}  {trial.fitness:+.3f} stones/hand  {kept}")
 
@@ -252,12 +300,13 @@ def tune_agent(
             seed=seed,
             evaluation=evaluation,
             on_trial=on_trial,
+            workers=args.workers,
         )
     except KeyboardInterrupt:
         print("\nStopped. The log holds the run up to here.")
         return
-    thresholds = ", ".join(f"{k} {v:.3f}" for k, v in asdict(best).items())
-    print(f"Best thresholds: {thresholds}.")
+    found = ", ".join(f"{k} {v:.3f}" for k, v in best.items())
+    print(f"Best parameters: {found}.")
 
 
 def print_replay(record: GameRecord) -> None:
