@@ -16,6 +16,7 @@ from noaimus.agents.baselines import (
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
 from noaimus.agents.strength import Odds, odds, strength
+from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.env import Agent
 
 # The agents that can be chosen by name. Each is built from a seed, which the
@@ -26,6 +27,7 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "passive": lambda seed: PassiveAgent(),
     "hand-strength": lambda seed: HandStrengthAgent(),
     "expert": lambda seed: ExpertAgent(),
+    "tuned-expert": lambda seed: ExpertAgent(TUNED_EXPERT, seed),
 }
 
 # The agents that take parameters, which a tuning run searches over and a
@@ -52,6 +54,7 @@ __all__ = [
     "EXPERT_RANGES",
     "PARAMETRISED",
     "TUNABLE",
+    "TUNED_EXPERT",
     "Distribution",
     "ExpertAgent",
     "ExpertParameters",
