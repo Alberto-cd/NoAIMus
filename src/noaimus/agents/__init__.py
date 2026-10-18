@@ -1,6 +1,7 @@
 """Agents: map an observation and a set of legal actions to an action."""
 
 from collections.abc import Callable, Mapping
+from dataclasses import asdict
 from typing import Any
 
 from noaimus.agents.baselines import (
@@ -36,10 +37,21 @@ PARAMETRISED: dict[str, Callable[[Mapping[str, Any]], Callable[[int], Agent]]] =
     "expert": lambda params: lambda seed: ExpertAgent(ExpertParameters(**params), seed),
 }
 
+# The parametrised agents a tuning run can search over: their default
+# parameters, and the values each may take.
+TUNABLE: dict[str, tuple[Mapping[str, float], Mapping[str, tuple[float, float]]]] = {
+    "hand-strength": (
+        asdict(Thresholds()),
+        dict.fromkeys(asdict(Thresholds()), (0.0, 1.0)),
+    ),
+    "expert": (asdict(ExpertParameters()), EXPERT_RANGES),
+}
+
 __all__ = [
     "AGENTS",
     "EXPERT_RANGES",
     "PARAMETRISED",
+    "TUNABLE",
     "Distribution",
     "ExpertAgent",
     "ExpertParameters",

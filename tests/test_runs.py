@@ -179,7 +179,7 @@ def tuned(path: Path, seed: int = 1) -> Thresholds:
     settings = TuningSettings(
         trials=4, deals=2, opponents=("random-low",), checkpoint_every=2
     )
-    return tune(path, settings, seed=seed, evaluation=QUICK)
+    return Thresholds(**tune(path, settings, seed=seed, evaluation=QUICK))
 
 
 def test_a_tuning_run_logs_every_trial_and_its_checkpoints(tmp_path: Path) -> None:
@@ -255,7 +255,7 @@ def test_the_tune_command_logs_a_run(
     main(arguments)
     out = capsys.readouterr().out
     assert "Seed 3" in out
-    assert "Best thresholds" in out
+    assert "Best parameters" in out
     run = load_run(path)
     assert (run.seed, run.config.target) == (3, 30)
     assert run.evaluation.opponents == ("random",)
