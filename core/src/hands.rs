@@ -1,6 +1,6 @@
 //! Hand comparison for the four lances, as in `noaimus.engine.hands`.
 
-use crate::cards::{Card, rank, value};
+use crate::cards::{Card, Stack, rank, value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lance {
@@ -34,12 +34,28 @@ pub fn points(hand: &[Card], eight: bool) -> u8 {
     hand.iter().map(|&card| value(card, eight)).sum()
 }
 
+/// The hand's ranks, lowest first. Everything a lance looks at follows from them.
+pub fn ranks(hand: &[Card], eight: bool) -> Ranks {
+    let mut ranks = Ranks::default();
+    for &card in hand {
+        ranks.push(rank(card, eight));
+    }
+    ranks.as_mut_slice().sort_unstable();
+    ranks
+}
+
+pub type Ranks = Stack<4>;
+
+fn rank_points(ranks: &[u8]) -> u8 {
+    ranks.iter().map(|&r| r.min(10)).sum()
+}
+
 /// The pares combination, 1 to 3 as in `ParesKind`, with the ranks that form it,
 /// highest first; the second rank is 0 unless the hand holds duples.
-pub fn pares(hand: &[Card], eight: bool) -> Option<(u8, u8, u8)> {
+pub fn pares(ranks: &[u8]) -> Option<(u8, u8, u8)> {
     let mut counts = [0u8; 13];
-    for &card in hand {
-        counts[rank(card, eight) as usize] += 1;
+    for &r in ranks {
+        counts[r as usize] += 1;
     }
     let mut paired = (1..13u8).rev().filter(|&r| counts[r as usize] >= 2);
     let high = paired.next()?;
@@ -53,15 +69,14 @@ pub fn pares(hand: &[Card], eight: bool) -> Option<(u8, u8, u8)> {
     })
 }
 
-/// How good the hand is in the lance, the greater key winning, as Python's tuple
-/// keys compare. None if the hand takes no part.
-pub fn lance_key(lance: Lance, hand: &[Card], eight: bool) -> Option<u32> {
-    let mut all = [0u8; 4];
-    for (slot, &card) in all.iter_mut().zip(hand) {
-        *slot = rank(card, eight);
-    }
-    let ranks = &mut all[..hand.len()];
-    ranks.sort_unstable();
+/// Whether a hand of these ranks has juego.
+pub fn has_juego(ranks: &[u8]) -> bool {
+    rank_points(ranks) >= 31
+}
+
+/// How good a hand of these ranks, lowest first, is in the lance: the greater
+/// key wins, as Python's tuple keys compare. None if the hand takes no part.
+pub fn key_of(lance: Lance, ranks: &[u8]) -> Option<u32> {
     let pack = |digits: &mut dyn Iterator<Item = u8>| {
         digits.fold(0u32, |key, digit| key << 4 | u32::from(digit))
     };
@@ -69,30 +84,38 @@ pub fn lance_key(lance: Lance, hand: &[Card], eight: bool) -> Option<u32> {
         Lance::Grande => Some(pack(&mut ranks.iter().rev().copied())),
         Lance::Chica => Some(pack(&mut ranks.iter().map(|&r| 15 - r))),
         Lance::Pares => {
-            pares(hand, eight).map(|(kind, high, low)| pack(&mut [kind, high, low].into_iter()))
+            pares(ranks).map(|(kind, high, low)| pack(&mut [kind, high, low].into_iter()))
         }
         Lance::Juego => {
-            let total = points(hand, eight);
+            let total = rank_points(ranks);
             JUEGO_ORDER
                 .iter()
                 .position(|&t| t == total)
                 .map(|i| i as u32)
         }
-        Lance::Punto => Some(u32::from(points(hand, eight))),
+        Lance::Punto => Some(u32::from(rank_points(ranks))),
     }
 }
 
-/// The stones the hand itself is worth to the pair that wins the lance.
-pub fn lance_bonus(lance: Lance, hand: &[Card], eight: bool) -> u16 {
+/// The stones a hand of these ranks is worth to the pair that wins the lance.
+pub fn bonus_of(lance: Lance, ranks: &[u8]) -> u16 {
     match lance {
-        Lance::Pares => pares(hand, eight).map_or(0, |(kind, _, _)| u16::from(kind)),
-        Lance::Juego => match points(hand, eight) {
+        Lance::Pares => pares(ranks).map_or(0, |(kind, _, _)| u16::from(kind)),
+        Lance::Juego => match rank_points(ranks) {
             31 => 3,
             total if total > 31 => 2,
             _ => 0,
         },
         _ => 0,
     }
+}
+
+pub fn lance_key(lance: Lance, hand: &[Card], eight: bool) -> Option<u32> {
+    key_of(lance, ranks(hand, eight).as_slice())
+}
+
+pub fn lance_bonus(lance: Lance, hand: &[Card], eight: bool) -> u16 {
+    bonus_of(lance, ranks(hand, eight).as_slice())
 }
 
 /// The seat with the best hand in the lance, ties going to the one nearest the

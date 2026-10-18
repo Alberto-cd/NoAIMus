@@ -31,11 +31,15 @@ from noaimus.engine import (
 from noaimus.env import Agent
 from noaimus.runner import play_game, replay
 
+# Agents that search at every decision, and so play one game here instead of five.
+_SEARCHING = {"determinised", "determinised-game"}
+
 
 @pytest.mark.parametrize("first", AGENTS)
 @pytest.mark.parametrize("second", AGENTS)
 def test_every_baseline_plays_complete_games(first: str, second: str) -> None:
-    for seed in range(5):
+    games = 1 if {first, second} & _SEARCHING else 5
+    for seed in range(games):
         agents = [AGENTS[first if seat % 2 == 0 else second](seed) for seat in range(4)]
         record = play_game(agents, seed=seed)
         assert record.scores[record.winner] == 40

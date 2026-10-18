@@ -181,7 +181,7 @@ Measured on one core of the development machine, playing uniformly random legal 
 | Core, with integer codes from Python | 720,000 | | 5.8 million per second |
 | Core, from Rust | 1,500,000 | 130,000 | |
 
-So a search agent should play its rollouts inside the core rather than step it from Python.
+So a search agent should play its rollouts inside the core rather than step it from Python. The core therefore also holds what search needs to do so: a copy of the expert heuristic, checked to make the same decisions as `ExpertAgent` from the same parameters and seed, and worlds, which deal the cards a seat has not seen from what its observation shows; see [STRATEGIES.md](STRATEGIES.md#determinised-monte-carlo).
 
 ## Open decisions
 

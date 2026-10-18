@@ -15,7 +15,9 @@ class RawGame:
     def current_player(self) -> int | None: ...
     def legal_actions(self) -> list[int]: ...
     def step(self, code: int) -> None: ...
-    def set_cards(self, hands: list[list[int]], stock: list[int]) -> None: ...
+    def set_cards(
+        self, hands: list[list[int]], stock: list[int], pile: list[int] | None = None
+    ) -> None: ...
     @property
     def phase(self) -> int: ...
     @property
@@ -49,3 +51,34 @@ class RawGame:
     def pile(self) -> bytes: ...
 
 def play_random(games: int, seed_key: list[int]) -> tuple[int, int]: ...
+
+class RawExpert:
+    def __init__(self, parameters: list[float], seed_key: list[int]) -> None: ...
+    def act(self, game: RawGame) -> int: ...
+
+class RawPosition:
+    def __init__(
+        self,
+        eight: bool,
+        target: int,
+        scores: tuple[int, int],
+        mano: int,
+        seat: int,
+        hand: list[int],
+        history: list[tuple[int, int]],
+        discards: list[int],
+        pares_declared: tuple[bool, ...] | None,
+        juego_declared: tuple[bool, ...] | None,
+    ) -> None: ...
+    def world(self, seed_key: list[int]) -> RawGame: ...
+
+def search(
+    position: RawPosition,
+    candidates: list[int],
+    parameters: list[float],
+    objective: str,
+    worlds: int,
+    seconds: float | None,
+    seed_key: list[int],
+    slip: float | None = None,
+) -> list[list[float]]: ...

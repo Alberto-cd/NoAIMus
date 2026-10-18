@@ -2,7 +2,11 @@
 //! enough to search and train with. See docs/ENVIRONMENT.md.
 
 pub mod cards;
+pub mod expert;
 pub mod game;
 pub mod hands;
 pub mod mt;
 mod python;
+pub mod search;
+pub mod strength;
+pub mod world;

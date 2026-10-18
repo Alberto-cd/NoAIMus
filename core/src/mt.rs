@@ -77,6 +77,13 @@ impl Mt {
         self.index = 0;
     }
 
+    /// `random.random()`: a float in [0, 1) with 53 random bits.
+    pub fn random(&mut self) -> f64 {
+        let a = self.next_u32() >> 5;
+        let b = self.next_u32() >> 6;
+        (f64::from(a) * 67_108_864.0 + f64::from(b)) * (1.0 / 9_007_199_254_740_992.0)
+    }
+
     /// `random.getrandbits(k)`, for `k` from 1 to 32.
     fn bits(&mut self, k: u32) -> u32 {
         self.next_u32() >> (32 - k)
