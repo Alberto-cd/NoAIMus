@@ -41,12 +41,14 @@ def opening(text: str, agent: ExpertAgent | None = None, **options: object) -> A
     return (agent or ExpertAgent()).act(environment.observation())
 
 
-def answer(text: str, bet: Action, **options: object) -> Action:
+def answer(
+    text: str, bet: Action, agent: ExpertAgent | None = None, **options: object
+) -> Action:
     """What the expert at seat 1 answers when seat 0, the mano, bets in grande."""
     environment = table("C C S 4", text, "S 7 6 5", "S 6 5 A", **options)
     environment.step(NoMus())
     environment.step(bet)
-    return ExpertAgent().act(environment.observation())
+    return (agent or ExpertAgent()).act(environment.observation())
 
 
 def juego_against_a_bet(mano: int) -> Environment:
@@ -236,3 +238,9 @@ def test_the_expert_takes_parameters_only_within_their_range(
 ) -> None:
     with pytest.raises(ValueError):
         ExpertParameters(**wrong)
+
+
+def test_the_expert_raises_only_as_far_as_the_rules_allow() -> None:
+    # A bet of 39 stones leaves no room to raise in a game to 40.
+    eager = ExpertAgent(ExpertParameters(big_bet=40.0))
+    assert answer("R R C 7", Envido(39), agent=eager) == Quiero()
