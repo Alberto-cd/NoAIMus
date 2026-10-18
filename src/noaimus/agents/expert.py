@@ -240,8 +240,13 @@ def _bet(observation: Observation, p: ExpertParameters) -> Action:
     if bet.ordago:
         declined = _winning(need, theirs - bet.standing, p)
         return Quiero() if chance >= declined else NoQuiero()
-    if chance >= p.raise_ and bet.stake < p.big_bet:
-        return Envido(2)
+    raised = Envido(2)
+    if (
+        chance >= p.raise_
+        and bet.stake < p.big_bet
+        and raised in observation.legal_actions
+    ):
+        return raised
     # Accepting wins or loses the stake; declining loses what stood before.
     even = (bet.stake - bet.standing) / (2 * bet.stake)
     return Quiero() if chance >= even + p.margin else NoQuiero()
