@@ -8,8 +8,14 @@ Everything is JSON over a handful of routes, all answered by `App.handle`:
     GET  /api/files       the run logs and saved tournaments the dashboard can open
     GET  /api/run?file=<name>
                           a run log: its settings, progress and checkpoints
+    GET  /api/run?file=<name>&since=<version>
+                          the same, or {"unchanged": true} if the log is still
+                          at that version
     GET  /api/run/evaluation?file=<name>&checkpoint=<id>
                           the evaluation of one of its checkpoints
+    GET  /api/run/game?file=<name>&checkpoint=<id>&opponent=<name>&seed=<n>
+                 &swapped=<0|1>
+                          a game of that evaluation, played again to be replayed
     GET  /api/tournament?file=<name>
                           a saved tournament
     POST /api/tournament  the same, for a tournament sent by the page
@@ -49,6 +55,7 @@ from noaimus.runner.log import (
     to_json,
 )
 from noaimus.runner.results import decode_tournament
+from noaimus.runner.runs import evaluation_game
 from noaimus.web.dashboard import (
     FileError,
     Library,
@@ -68,7 +75,13 @@ _STATIC = {
 }
 
 # The dashboard's routes that read the files in the runs directory.
-_DASHBOARD = {"/api/files", "/api/run", "/api/run/evaluation", "/api/tournament"}
+_DASHBOARD = {
+    "/api/files",
+    "/api/run",
+    "/api/run/evaluation",
+    "/api/run/game",
+    "/api/tournament",
+}
 
 type Response = tuple[int, str, bytes]
 
@@ -202,7 +215,27 @@ class App:
             return {"root": root, "files": library.files()}
         name = _query(query, "file")
         if path == "/api/run":
+            since = query.get("since", [None])[0]
+            if since is not None and since == library.version(name):
+                return {"unchanged": True}
             return library.run_view(name)
+        if path == "/api/run/game":
+            try:
+                seed = int(_query(query, "seed"))
+                swapped = _query(query, "swapped") in ("1", "true")
+            except ValueError as error:
+                raise RequestError("the seed is a whole number") from error
+            try:
+                record = evaluation_game(
+                    library.run(name),
+                    _query(query, "checkpoint"),
+                    _query(query, "opponent"),
+                    seed,
+                    swapped,
+                )
+            except LookupError as error:
+                raise FileError(str(error)) from error
+            return _told(record, list(record.agents))
         if path == "/api/run/evaluation":
             return evaluation_view(library.run(name), _query(query, "checkpoint"))
         if path == "/api/tournament":

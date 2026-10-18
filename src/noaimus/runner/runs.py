@@ -17,9 +17,10 @@ from typing import IO, Any, Self
 
 from noaimus.agents import AGENTS, PARAMETRISED
 from noaimus.engine import GameConfig
+from noaimus.runner.game import GameRecord
 from noaimus.runner.log import decode_config, encode_config
 from noaimus.runner.results import decode_tournament, encode_tournament
-from noaimus.runner.tournament import Team, Tournament, play_evaluation
+from noaimus.runner.tournament import Team, Tournament, play_evaluation, record_game
 
 _VERSION = 1
 
@@ -312,6 +313,38 @@ class RunLog:
         self._file.write(json.dumps(record, ensure_ascii=False) + "\n")
         # A reader following the run sees every record as soon as it is logged.
         self._file.flush()
+
+
+def evaluation_game(
+    run: Run, checkpoint: str, opponent: str, seed: int, swapped: bool
+) -> GameRecord:
+    """Play again a game of a checkpoint's evaluation, and return its record.
+
+    Only a game the evaluation played can be asked for: the seed is that of a
+    game the checkpoint played against the opponent, with the checkpoint at
+    seats 1 and 3 if `swapped`.
+    """
+    evaluation = next((e for e in run.evaluations if e.checkpoint == checkpoint), None)
+    if evaluation is None:
+        raise LookupError(f"{checkpoint} was not evaluated")
+    played = any(
+        game.seed == seed
+        for pairing in evaluation.tournament.pairings
+        if pairing.teams == (checkpoint, opponent)
+        for match in pairing.matches
+        if match.swapped == swapped
+        for game in match.games
+    )
+    if not played:
+        raise LookupError(f"{checkpoint} played no such game against {opponent}")
+    agent = next(c for c in run.checkpoints if c.id == checkpoint)
+    return record_game(
+        agent.team(),
+        Team(opponent, AGENTS[opponent]),
+        run.config,
+        seed=seed,
+        swapped=swapped,
+    )
 
 
 def run_from_text(text: str) -> Run:

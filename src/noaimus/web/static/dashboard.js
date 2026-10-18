@@ -12,7 +12,14 @@ const dash = {
   checkpoint: null, // the checkpoint whose evaluation is shown
   tournament: null, // the tournament shown: a saved one, or an evaluation
   axis: "step", // what the training charts are drawn against: "step" or "seconds"
+  pinned: false, // whether the person chose the checkpoint, or it follows the latest
+  compared: new Map(), // the other runs drawn with this one: name -> {run, slot}
+  measure: "all", // what the comparison draws: "all" opponents, or one by name
+  changedAt: null, // when the run being followed last changed
 };
+// How often a run still going is checked for new records, in milliseconds.
+const LIVE_MS = 3000;
+let liveTimer = null;
 
 const LANCE_NAMES = { grande: "Grande", chica: "Chica", pares: "Pares", juego: "Juego", punto: "Punto" };
 const STATUS = {
@@ -122,12 +129,13 @@ function scale(domain, range) {
   return (v) => r0 + ((v - d0) / (d1 - d0 || 1)) * (r1 - r0);
 }
 
-// Round tick values that cover the domain.
-function ticks(low, high, count = 4) {
+// Round tick values that cover the domain; whole numbers only, if asked.
+function ticks(low, high, count = 4, whole = false) {
   const span = high - low || 1;
   const raw = span / count;
   const power = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= raw);
+  const steps = [1, 2, 2.5, 5, 10].map((m) => m * power);
+  const step = steps.find((s) => s >= raw && (!whole || Number.isInteger(s)) && (!whole || s >= 1));
   const values = [];
   for (let v = Math.ceil(low / step) * step; v <= high + 1e-9; v += step) values.push(Number(v.toFixed(10)));
   return values;
@@ -343,13 +351,54 @@ function evaluationHtml(e) {
       </table></div>
     </section>
     ${lancesHtml(opponents, `What ${who} won minus what it lost, against each opponent.`)}
-    ${behaviourHtml(opponents, `How ${who} plays against each opponent: how often it says mus, bets when it may, bets with an órdago, bluffs when it bets, and accepts a bet.`)}`;
+    ${behaviourHtml(opponents, `How ${who} plays against each opponent: how often it says mus, bets when it may, bets with an órdago, bluffs when it bets, and accepts a bet.`)}
+    ${gamesHtml(e)}`;
+}
+
+function gamesHtml(e) {
+  if (!e.games || !e.games.length) return "";
+  const rows = e.games.map((g) => `<tr>
+      <th scope="row" class="team">${esc(g.opponent)}</th>
+      <td class="num">${g.deal}</td>
+      <td>${g.swapped ? "1 and 3" : "0 and 2"}</td>
+      <td class="${g.won ? "won" : "lost"}">${g.won ? "Won" : "Lost"} ${g.scores[0]}–${g.scores[1]}</td>
+      <td class="num muted">${g.hands}</td>
+      <td><button type="button" class="replay" data-opponent="${esc(g.opponent)}" data-seed="${g.seed}"
+        data-swapped="${g.swapped ? 1 : 0}">Replay</button></td>
+    </tr>`).join("");
+  return `<section class="dcard">
+    <h2>Games</h2>
+    <p class="note">The games of the first deals against each opponent, each deal played twice with the seats swapped. A game is played again from its seed and opens in Replay, with every hand face up.</p>
+    <div class="scroll"><table class="plain games">
+      <thead><tr><th class="team">Opponent</th><th class="num">Deal</th><th>${esc(e.checkpoint)} at seats</th>
+        <th>Result</th><th class="num">Hands</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </section>`;
+}
+
+async function replayGame(button) {
+  const query = new URLSearchParams({
+    file: dash.file,
+    checkpoint: dash.checkpoint,
+    opponent: button.dataset.opponent,
+    seed: button.dataset.seed,
+    swapped: button.dataset.swapped,
+  });
+  const game = await api(`/api/run/game?${query}`);
+  stopFollowing();
+  // Shown by the Replay tab of app.js.
+  load(game, "replay");
 }
 
 // The view of a run
 
 function statusHtml(status) {
-  if (!status) return `<span class="run-status running">Running, or ended without saying</span>`;
+  if (!status) {
+    const changed = dash.changedAt ? ` · last change at ${dash.changedAt.toLocaleTimeString()}` : "";
+    return `<span class="run-status running">Following live${changed}</span>
+      <span class="muted small">A run that died without saying stays like this.</span>`;
+  }
   const [kind, label] = STATUS[status] || ["warning", status];
   return `<span class="run-status ${kind}">${esc(label)}</span>`;
 }
@@ -399,7 +448,7 @@ function runHtml(run) {
 // The training charts of a run
 
 const AXES = {
-  step: { label: "Step", format: (v) => String(Math.round(v)) },
+  step: { label: "Step", format: (v) => String(Math.round(v)), whole: true },
   seconds: { label: "Training time", format: shortDuration },
 };
 
@@ -429,7 +478,7 @@ function chartCard(title, note, chart, wide = false) {
 function trainingHtml(run) {
   const axis = Object.entries(AXES).map(([key, { label }]) =>
     `<button type="button" data-axis="${key}" aria-pressed="${dash.axis === key}">${label}</button>`).join("");
-  const sections = [curvesHtml(run), tuningHtml(run), statsHtml(run), selfPlayHtml(run), playOverTrainingHtml(run)];
+  const sections = [compareHtml(run), curvesHtml(run), tuningHtml(run), statsHtml(run), selfPlayHtml(run), playOverTrainingHtml(run)];
   return `<div class="filters"><span class="muted">Draw against</span><div class="toggle" role="group">${axis}</div></div>
     ${sections.join("")}`;
 }
@@ -562,7 +611,7 @@ function poolHtml(run) {
       ${tipAttrs(`${format(from)} to ${format(until)}`, members[j])}/>`)).join("");
   const labels = members.map((m, j) =>
     `<text class="tick" x="${left - 8}" y="${top + j * row + 15}" text-anchor="end">${esc(m)}</text>`).join("");
-  const axis = ticks(start, end, 5).filter((v) => v >= start && v <= end).map((v) =>
+  const axis = ticks(start, end, 5, AXES[dash.axis].whole).filter((v) => v >= start && v <= end).map((v) =>
     `<text class="tick" x="${x(v)}" y="${height - 6}" text-anchor="middle">${esc(format(v))}</text>`).join("");
   const table = `<details class="chart-table"><summary>Table</summary><div class="scroll"><table class="plain">
     <thead><tr><th class="num">${AXES[dash.axis].label}</th><th>Members</th></tr></thead>
@@ -601,7 +650,156 @@ function playOverTrainingHtml(run) {
     <div class="dash-grid small">${charts.map(([title, note, series]) => chartCard(title, note, chart(series))).join("")}</div>`;
 }
 
+// Comparing runs
+
+function compareHtml(run) {
+  const others = dash.files.filter((f) => f.kind === "run" && f.name !== dash.file);
+  if (!others.length) return "";
+  const boxes = others.map((f) => {
+    const slot = dash.compared.get(f.name)?.slot;
+    const key = slot === undefined ? "" : `<i class="key" style="--c:${category(slot)}"></i>`;
+    return `<label class="check"><input type="checkbox" data-compare="${esc(f.name)}" ${slot === undefined ? "" : "checked"}>${key}${esc(f.name)}</label>`;
+  }).join("");
+  const charts = dash.compared.size ? comparisonHtml(run) : "";
+  return `<details class="dcard compare" ${dash.compared.size ? "open" : ""}>
+    <summary><h2>Compare with other runs</h2></summary>
+    <p class="note">Draw this run's curves with those of other runs or seeds, on the same charts.</p>
+    <div class="checks">${boxes}</div>
+    ${charts}
+  </details>`;
+}
+
+// What would make two runs' curves not comparable.
+function evaluatedAs(run) {
+  return JSON.stringify([run.config, run.evaluation]);
+}
+
+function comparisonHtml(run) {
+  const runs = [{ name: dash.file, run, slot: 0 }, ...[...dash.compared].map(([name, c]) => ({ name, ...c }))];
+  const x = AXES[dash.axis];
+  const differ = runs.filter((r) => evaluatedAs(r.run) !== evaluatedAs(run)).map((r) => r.name);
+  const warning = differ.length
+    ? `<p class="warn">Evaluated differently from ${esc(dash.file)}, so their curves are not comparable: ${esc(differ.join(", "))}.</p>`
+    : "";
+  const opponents = run.evaluation.opponents.filter((name) => runs.every((r) => r.run.evaluation.opponents.includes(name)));
+  if (dash.measure !== "all" && !opponents.includes(dash.measure)) dash.measure = "all";
+  const options = [["all", "All the reference opponents"], ...opponents.map((n) => [n, n])].map(([value, label]) =>
+    `<option value="${esc(value)}" ${dash.measure === value ? "selected" : ""}>${esc(label)}</option>`).join("");
+  const standing = (curve) => (dash.measure === "all" ? curve.overall : curve.opponents[dash.measure]);
+  const series = (measure) => runs.map((r) => ({
+    name: r.name,
+    colour: category(r.slot),
+    dot: true,
+    points: r.run.curves.filter(standing).map((c) => ({
+      x: xOf(c),
+      y: measure === "win_rate" ? standing(c).win_rate.value : standing(c).stones,
+    })),
+  }));
+  const rate = lineChart({ series: series("win_rate"), x, y: { format: (v) => pct(v, 0), domain: [0, 1], reference: 0.5 } });
+  const stones = lineChart({ series: series("stones"), x, y: { format: (v) => signed(v, 1), reference: 0 } });
+  // The statistics every run logs.
+  const shared = Object.keys(run.stats).filter((name) => runs.every((r) => r.run.stats[name])
+    && !(name === "best fitness" && run.trials.length));
+  const stats = shared.map((name) => chartCard(esc(name), "", lineChart({
+    series: runs.map((r) => ({
+      name: r.name, colour: category(r.slot),
+      points: r.run.stats[name].map((p) => ({ x: xOf(p), y: p.value })),
+    })),
+    x, y: { format: (v) => Number(v.toPrecision(3)).toString() },
+    size: "small",
+  }))).join("");
+  return `${warning}
+    <label class="picker">Against <select id="dash-measure">${options}</select></label>
+    <div class="dash-grid">
+      ${chartCard("Win rate", "", rate)}
+      ${chartCard("Stones per hand", "", stones)}
+    </div>
+    ${stats ? `<h3 class="group">Training statistics of every run</h3><div class="dash-grid small">${stats}</div>` : ""}`;
+}
+
+async function toggleCompare(name, on) {
+  if (!on) {
+    // The others keep their colours.
+    dash.compared.delete(name);
+  } else {
+    const run = await api(`/api/run?file=${encodeURIComponent(name)}`);
+    const taken = new Set([0, ...[...dash.compared.values()].map((c) => c.slot)]);
+    let slot = 1;
+    while (taken.has(slot)) slot++;
+    dash.compared.set(name, { run, slot });
+  }
+  history.replaceState(null, "", address());
+  redraw();
+  follow();
+}
+
+// Following a run that is still going
+
+function stopFollowing() {
+  clearTimeout(liveTimer);
+  liveTimer = null;
+}
+
+function follow() {
+  stopFollowing();
+  const going = dash.run && (!dash.run.status || [...dash.compared.values()].some((c) => !c.run.status));
+  if (going && document.body.dataset.mode === "dashboard") liveTimer = setTimeout(poll, LIVE_MS);
+}
+
+async function poll() {
+  const file = dash.file;
+  try {
+    let changed = false;
+    if (!dash.run.status) {
+      const fresh = await api(`/api/run?file=${encodeURIComponent(file)}&since=${encodeURIComponent(dash.run.version)}`);
+      if (dash.file !== file) return;
+      if (!fresh.unchanged) {
+        dash.run = fresh;
+        dash.changedAt = new Date();
+        changed = true;
+        const last = fresh.evaluations.at(-1);
+        // Unless the person chose one, the latest evaluation is shown.
+        if (last && (!dash.pinned || !dash.checkpoint) && last.checkpoint !== dash.checkpoint) {
+          dash.checkpoint = last.checkpoint;
+          dash.tournament = await evaluationOf(last.checkpoint);
+        }
+      }
+    }
+    for (const [name, compared] of dash.compared) {
+      if (compared.run.status) continue;
+      const fresh = await api(`/api/run?file=${encodeURIComponent(name)}&since=${encodeURIComponent(compared.run.version)}`);
+      if (!fresh.unchanged && dash.compared.has(name)) {
+        compared.run = fresh;
+        changed = true;
+      }
+    }
+    if (changed && dash.file === file) redraw();
+    else if (dash.file === file) $(".run-status.running")?.replaceWith(...statusNodes());
+  } catch (error) {
+    showError(error);
+  } finally {
+    if (dash.file === file) follow();
+  }
+}
+
+function statusNodes() {
+  const holder = document.createElement("span");
+  holder.innerHTML = statusHtml(dash.run.status);
+  return [...holder.childNodes].filter((node) => node.nodeType === 1).slice(0, 1);
+}
+
+// Draw again without losing the place: the scroll, and the tables left open.
+function redraw() {
+  const open = $$("#dashboard details").map((d) => d.open);
+  const scroll = window.scrollY;
+  renderDashboard();
+  const details = $$("#dashboard details");
+  if (details.length === open.length) details.forEach((d, i) => { d.open = open[i]; });
+  window.scrollTo(0, scroll);
+}
+
 async function selectCheckpoint(checkpoint) {
+  dash.pinned = true;
   dash.checkpoint = checkpoint;
   dash.tournament = await evaluationOf(checkpoint);
   const select = $("#dash-checkpoint");
@@ -648,15 +846,26 @@ async function openDashboard() {
   dash.files = files;
   fillFiles();
   renderDashboard();
+  follow();
+}
+
+// The address names the file shown and the runs compared with it, so the view
+// can be bookmarked.
+function address() {
+  if (!dash.file) return "#dashboard";
+  const compared = [...dash.compared.keys()].map(encodeURIComponent).join(",");
+  return `#dashboard/${encodeURIComponent(dash.file)}${compared ? `?compare=${compared}` : ""}`;
 }
 
 async function openFile(name) {
   const file = dash.files.find((f) => f.name === name);
-  dash.file = name || null;
-  // The address names the file shown, so the view can be bookmarked.
-  history.replaceState(null, "", file ? `#dashboard/${encodeURIComponent(name)}` : "#dashboard");
+  dash.file = file ? name : null;
+  stopFollowing();
   dash.run = null;
   dash.tournament = null;
+  dash.pinned = false;
+  dash.changedAt = null;
+  dash.compared.clear();
   if (!file) {
     renderDashboard();
     return;
@@ -670,7 +879,9 @@ async function openFile(name) {
     dash.checkpoint = last ? last.checkpoint : null;
     if (last) dash.tournament = await evaluationOf(dash.checkpoint);
   }
+  history.replaceState(null, "", address());
   renderDashboard();
+  follow();
 }
 
 function evaluationOf(checkpoint) {
@@ -705,19 +916,33 @@ function setupDashboard() {
   $("#dashboard").addEventListener("change", (event) => {
     if (event.target.id !== "dash-checkpoint") return;
     guarded(async () => {
+      dash.pinned = true;
       dash.checkpoint = event.target.value;
       dash.tournament = await evaluationOf(dash.checkpoint);
-      renderDashboard();
+      redraw();
     });
   });
 
   const root = $("#dashboard");
   setupCharts(root);
   root.addEventListener("click", (event) => {
+    const replay = event.target.closest("button.replay");
+    if (replay) {
+      guarded(() => replayGame(replay));
+      return;
+    }
     const button = event.target.closest("[data-axis]");
     if (!button) return;
     dash.axis = button.dataset.axis;
-    renderDashboard();
+    redraw();
+  });
+  root.addEventListener("change", (event) => {
+    const box = event.target.closest("[data-compare]");
+    if (box) guarded(() => toggleCompare(box.dataset.compare, box.checked));
+    if (event.target.id === "dash-measure") {
+      dash.measure = event.target.value;
+      redraw();
+    }
   });
   root.addEventListener("pointermove", (event) => {
     // A chart's readout is the chart layer's.
@@ -742,14 +967,20 @@ function setupDashboard() {
   });
 }
 
-// An address of the form #dashboard/<file> opens the dashboard on that file.
+// An address of the form #dashboard/<file>?compare=<run>,<run> opens the
+// dashboard on that file, compared with those runs.
 async function openFromAddress() {
-  const match = location.hash.match(/^#dashboard(?:\/(.*))?$/);
+  const match = location.hash.match(/^#dashboard(?:\/([^?]*))?(?:\?compare=(.*))?$/);
   if (!match) return;
   $('.tabs button[data-mode="dashboard"]').click();
   if (match[1]) {
     await openDashboard();
     await openFile(decodeURIComponent(match[1]));
+    for (const name of (match[2] || "").split(",").filter(Boolean)) {
+      if (dash.files.some((f) => f.kind === "run" && f.name === decodeURIComponent(name))) {
+        await toggleCompare(decodeURIComponent(name), true);
+      }
+    }
     fillFiles();
   }
 }

@@ -25,6 +25,9 @@ from noaimus.runner.results import decode_tournament
 from noaimus.runner.runs import Run, load_run
 from noaimus.runner.tournament import Tournament
 
+# The deals of an evaluation whose games are offered to be replayed.
+_SAMPLE_DEALS = 3
+
 
 class FileError(LookupError):
     """A file the dashboard does not have, or cannot read."""
@@ -92,16 +95,25 @@ class Library:
         return run
 
     def run_view(self, name: str) -> dict[str, Any]:
-        """The run's `run_view`, which is worked out again only once it changes."""
+        """The run's `run_view`, which is worked out again only once it changes.
+
+        Its `version` changes whenever the log does, so a page following a run
+        can ask whether there is anything new.
+        """
         path = self._path(name, "run")
         run = self.run(name)
         stamp = self._runs[path][0]
         cached = self._views.get(path)
         if cached is not None and cached[0] == stamp:
             return cached[1]
-        view = run_view(run)
+        view = {**run_view(run), "version": f"{stamp.modified}-{stamp.size}"}
         self._views[path] = (stamp, view)
         return view
+
+    def version(self, name: str) -> str:
+        """What tells this version of a file from the next, without reading it."""
+        stamp = _stamp(self._path(name, "run"))
+        return f"{stamp.modified}-{stamp.size}"
 
     def tournament(self, name: str) -> Tournament:
         path = self._path(name, "tournament")
@@ -299,7 +311,34 @@ def evaluation_view(run: Run, checkpoint: str) -> dict[str, Any]:
         "opponents": [
             {"name": name, **_standing(pairs[checkpoint, name])} for name in opponents
         ],
+        "games": _sample(tournament, checkpoint),
     }
+
+
+def _sample(tournament: Tournament, checkpoint: str) -> list[dict[str, Any]]:
+    """The games of the first few deals against each opponent, both ways round.
+
+    Each is seen from the checkpoint's side, and can be played again by its
+    seed to be replayed.
+    """
+    games = []
+    for pairing in tournament.pairings:
+        if pairing.teams[0] != checkpoint:
+            continue
+        for number, match in enumerate(pairing.matches[: 2 * _SAMPLE_DEALS]):
+            for game in match.games:
+                games.append(
+                    {
+                        "opponent": pairing.teams[1],
+                        "deal": number // 2 + 1,
+                        "swapped": match.swapped,
+                        "seed": game.seed,
+                        "won": game.winner == 0,
+                        "scores": list(game.scores),
+                        "hands": game.hands,
+                    }
+                )
+    return games
 
 
 def tournament_view(tournament: Tournament) -> dict[str, Any]:

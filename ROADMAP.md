@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 3 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 4 are done; the rest have not been started.
 
 ## Releases
 
@@ -70,9 +70,9 @@ Shows how agents improve while they train and how they compare once evaluated, s
 - [x] Self-play: rating of each checkpoint against earlier ones, and which agents are in the opponent pool over time
 - [x] Evaluation: ranking with intervals, the head-to-head matrix as a heatmap and the per-lance breakdown, for any saved tournament
 - [x] Way of playing over training: how often an agent cuts mus, bets, raises and goes órdago in each lance, so changes in style show next to changes in strength
-- [ ] Comparing runs: curves from several runs or seeds on the same chart
-- [ ] Live updates while a run is in progress
-- [ ] From any checkpoint, open a sample of its games in the replay viewer
+- [x] Comparing runs: curves from several runs or seeds on the same chart
+- [x] Live updates while a run is in progress
+- [x] From any checkpoint, open a sample of its games in the replay viewer
 
 **Done when:** a training run can be followed live in the browser app, and any saved run or tournament can be opened there and compared with others.
 
