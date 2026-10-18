@@ -1,3 +1,4 @@
+import random
 from itertools import combinations
 
 import pytest
@@ -5,6 +6,7 @@ import pytest
 from helpers import cards, hand, table
 from noaimus.agents import (
     AGENTS,
+    EXPERT_RANGES,
     PARAMETRISED,
     ExpertAgent,
     ExpertParameters,
@@ -244,3 +246,17 @@ def test_the_expert_raises_only_as_far_as_the_rules_allow() -> None:
     # A bet of 39 stones leaves no room to raise in a game to 40.
     eager = ExpertAgent(ExpertParameters(big_bet=40.0))
     assert answer("R R C 7", Envido(39), agent=eager) == Quiero()
+
+
+def test_the_expert_plays_legal_games_with_any_parameters_in_range() -> None:
+    rng = random.Random(0)
+    for seed in range(20):
+        parameters = [
+            ExpertParameters(
+                **{name: rng.uniform(*span) for name, span in EXPERT_RANGES.items()}
+            )
+            for _ in range(2)
+        ]
+        agents = [ExpertAgent(parameters[seat % 2], seat) for seat in range(4)]
+        record = play_game(agents, seed=seed)
+        assert max(record.scores) == 40

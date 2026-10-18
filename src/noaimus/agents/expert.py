@@ -100,7 +100,10 @@ class ExpertParameters:
 EXPERT_RANGES: dict[str, tuple[float, float]] = dict.fromkeys(
     (field.name for field in fields(ExpertParameters)), (0.0, 1.0)
 ) | {
-    "cut": (0.0, 10.0),
+    # A hand is worth at most about 10 stones, and only about one in ten is
+    # worth more than 6. Four players who never cut the mus would ask for it
+    # for ever.
+    "cut": (0.0, 6.0),
     "margin": (-1.0, 1.0),
     "big_bet": (2.0, 40.0),
     "scale": (1.0, 40.0),
