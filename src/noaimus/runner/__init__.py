@@ -33,6 +33,7 @@ from noaimus.runner.runs import (
     RunLog,
     Stats,
     Trial,
+    evaluation_game,
     load_run,
     run_from_text,
 )
@@ -47,6 +48,7 @@ from noaimus.runner.tournament import (
     play_evaluation,
     play_pairing,
     play_tournament,
+    record_game,
 )
 
 __all__ = [
@@ -75,6 +77,7 @@ __all__ = [
     "agent_seeds",
     "decode_tournament",
     "encode_tournament",
+    "evaluation_game",
     "from_json",
     "head_to_head",
     "load",
@@ -87,6 +90,7 @@ __all__ = [
     "play_tournament",
     "pooled_ratings",
     "ratings",
+    "record_game",
     "replay",
     "report",
     "run_from_text",
