@@ -4,9 +4,10 @@ import numpy as np
 import pytest
 
 from noaimus.agents import EXPERT_RANGES, ExpertParameters
+from noaimus.engine import GameConfig
 from noaimus.runner import EvaluationSettings, load_run
 from noaimus.runner.cli import main
-from noaimus.training import CmaSettings, TuningSettings, tune
+from noaimus.training import CmaSettings, TuningSettings, fitness_of, tune
 from noaimus.training.cma import CMA
 
 QUICK = EvaluationSettings(opponents=("passive",), deals=1, seed=4)
@@ -146,3 +147,15 @@ def test_the_tune_command_runs_cma_es(
     run = load_run(path)
     assert run.settings["agent"] == "expert"
     assert len(run.trials) == 8
+
+
+def test_fitness_is_the_stones_per_hand_or_the_share_of_matches_won() -> None:
+    def fitness(measure: str) -> float:
+        return fitness_of(
+            "expert", {}, ("passive",), 3, GameConfig(), 5, fitness=measure
+        )
+
+    assert 0 <= fitness("wins") <= 1
+    assert fitness("stones") != fitness("wins")
+    with pytest.raises(ValueError):
+        CmaSettings(fitness="luck")
