@@ -9,9 +9,12 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::cards::Hand;
+use crate::expert::{Expert, PARAMETERS, Params};
 use crate::game::{Action, Config, Game};
 use crate::hands::LANCES;
 use crate::mt::Mt;
+use crate::search::{Objective, evaluate};
+use crate::world::{Position, Seen};
 
 fn encode(action: Action) -> u64 {
     match action {
@@ -97,15 +100,21 @@ impl RawGame {
             .map_err(|_| PyValueError::new_err("the action is not legal in this state"))
     }
 
-    /// Deal the hidden cards differently: new hands, by seat, and a new stock, top
-    /// card first. The discard pile stays.
-    fn set_cards(&mut self, hands: [Vec<u8>; 4], stock: Vec<u8>) -> PyResult<()> {
+    /// Deal the hidden cards differently: new hands, by seat, a new stock, top card
+    /// first, and, if given, a new discard pile, in the order thrown.
+    #[pyo3(signature = (hands, stock, pile=None))]
+    fn set_cards(
+        &mut self,
+        hands: [Vec<u8>; 4],
+        stock: Vec<u8>,
+        pile: Option<Vec<u8>>,
+    ) -> PyResult<()> {
         if hands.iter().any(|cards| cards.len() > 4) {
             return Err(PyValueError::new_err("a hand holds at most four cards"));
         }
         let hands = hands.map(|cards| Hand::from_slice(&cards));
         self.game
-            .set_cards(hands, &stock)
+            .set_cards(hands, &stock, pile.as_deref())
             .map_err(PyValueError::new_err)
     }
 
@@ -219,6 +228,139 @@ impl RawGame {
     }
 }
 
+/// The expert heuristic, run by the core: `ExpertAgent` with the same parameters,
+/// in the order of `ExpertParameters`, and the same seed.
+#[pyclass(module = "noaimus._core")]
+struct RawExpert {
+    expert: Expert,
+}
+
+#[pymethods]
+impl RawExpert {
+    #[new]
+    fn new(parameters: [f64; PARAMETERS], seed_key: Vec<u32>) -> Self {
+        Self {
+            expert: Expert::new(Params::from_values(&parameters), &seed_key),
+        }
+    }
+
+    /// The action of the seat whose turn it is, as a code.
+    fn act(&mut self, game: &RawGame) -> PyResult<u64> {
+        if game.game.current_player().is_none() {
+            return Err(PyValueError::new_err("the game is over"));
+        }
+        Ok(encode(self.expert.act(&game.game)))
+    }
+}
+
+/// What one seat knows when it is to act. A move in `history` is (seat, code),
+/// with a discard as the code 8 + 16 times the number of cards thrown, since that
+/// is all the seat saw of it; the seat's own discards are in `discards`.
+#[pyclass(module = "noaimus._core", frozen)]
+struct RawPosition {
+    position: Position,
+}
+
+#[pymethods]
+impl RawPosition {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        eight: bool,
+        target: u16,
+        scores: (u16, u16),
+        mano: u8,
+        seat: u8,
+        hand: Vec<u8>,
+        history: Vec<(u8, u64)>,
+        discards: Vec<u64>,
+        pares_declared: Option<[bool; 4]>,
+        juego_declared: Option<[bool; 4]>,
+    ) -> PyResult<Self> {
+        let history = history
+            .into_iter()
+            .map(|(seat, code)| {
+                let seen = if code & 0xf == 8 {
+                    Seen::Discarded((code >> 4) as u8)
+                } else {
+                    Seen::Act(
+                        decode(code).ok_or_else(|| PyValueError::new_err("unknown action code"))?,
+                    )
+                };
+                Ok((seat, seen))
+            })
+            .collect::<PyResult<_>>()?;
+        let position = Position {
+            eight,
+            target,
+            scores: [scores.0, scores.1],
+            mano,
+            seat,
+            hand,
+            history,
+            discards,
+            pares_declared,
+            juego_declared,
+        };
+        position.layout().map_err(PyValueError::new_err)?;
+        Ok(Self { position })
+    }
+
+    /// One world that fits the position, dealt from the seed.
+    fn world(&self, seed_key: Vec<u32>) -> PyResult<RawGame> {
+        let layout = self.position.layout().map_err(PyValueError::new_err)?;
+        let mut rng = Mt::from_key(&seed_key);
+        let (game, _) = self
+            .position
+            .world(&layout, &mut rng, None)
+            .map_err(PyValueError::new_err)?;
+        Ok(RawGame { game })
+    }
+}
+
+/// Determinised Monte Carlo from the position: for each world played, the value
+/// of each candidate action code in it. The
+/// rollouts are played by the expert with `parameters`; `objective` is "stones" or
+/// "game"; `seconds`, if given, stops the search early. With `slip`, the deals are
+/// weighed by how well they explain the others' moves, as `evaluate` describes.
+#[pyfunction]
+#[pyo3(signature = (position, candidates, parameters, objective, worlds, seconds, seed_key, slip=None))]
+#[allow(clippy::too_many_arguments)]
+fn search(
+    py: Python<'_>,
+    position: &RawPosition,
+    candidates: Vec<u64>,
+    parameters: [f64; PARAMETERS],
+    objective: &str,
+    worlds: usize,
+    seconds: Option<f64>,
+    seed_key: Vec<u32>,
+    slip: Option<f64>,
+) -> PyResult<Vec<Vec<f64>>> {
+    if slip.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
+        return Err(PyValueError::new_err("the slip is a probability"));
+    }
+    let objective = match objective {
+        "stones" => Objective::Stones,
+        "game" => Objective::Game,
+        _ => return Err(PyValueError::new_err("the objective is stones or game")),
+    };
+    let actions = candidates
+        .iter()
+        .map(|&code| decode(code).ok_or_else(|| PyValueError::new_err("unknown action code")))
+        .collect::<PyResult<Vec<_>>>()?;
+    let params = Params::from_values(&parameters);
+    let budget = seconds.map(std::time::Duration::from_secs_f64);
+    let position = &position.position;
+    py.detach(|| {
+        let mut rng = Mt::from_key(&seed_key);
+        evaluate(
+            position, &actions, &params, objective, worlds, budget, slip, &mut rng,
+        )
+    })
+    .map_err(PyValueError::new_err)
+}
+
 /// Play `games` games of uniformly random legal actions, for timing the engine.
 /// Returns the number of actions taken and of hands played.
 #[pyfunction]
@@ -249,6 +391,9 @@ fn play_random(py: Python<'_>, games: u32, seed_key: Vec<u32>) -> (u64, u64) {
 #[pymodule]
 fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<RawGame>()?;
+    module.add_class::<RawExpert>()?;
+    module.add_class::<RawPosition>()?;
+    module.add_function(wrap_pyfunction!(search, module)?)?;
     module.add_function(wrap_pyfunction!(play_random, module)?)?;
     Ok(())
 }

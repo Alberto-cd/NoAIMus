@@ -9,7 +9,7 @@ Search code that needs speed works on `FastGame.raw`, with actions as integer co
 import secrets
 from collections.abc import Sequence
 
-from noaimus._core import RawGame, play_random
+from noaimus._core import RawGame, RawPosition, play_random
 from noaimus.engine import (
     Action,
     Award,
@@ -30,6 +30,7 @@ from noaimus.engine import (
     Quiero,
     full_deck,
 )
+from noaimus.env.observation import Discarded, Observation
 
 # A card's index in the core is its index here.
 CARDS: tuple[Card, ...] = tuple(full_deck())
@@ -74,6 +75,29 @@ def seed_key(seed: int | None) -> list[int]:
         (n >> shift) & 0xFFFFFFFF for shift in range(0, max(n.bit_length(), 1), 32)
     ]
     return words
+
+
+def position(observation: Observation) -> RawPosition:
+    """What the observing seat knows, as the core's search takes it."""
+    o = observation
+    history = [
+        (move.seat, 8 | move.action.count << 4)
+        if isinstance(move.action, Discarded)
+        else (move.seat, encode(move.action))
+        for move in o.history
+    ]
+    return RawPosition(
+        o.kings is Kings.EIGHT,
+        o.target,
+        o.scores,
+        o.mano,
+        o.seat,
+        [_INDEX[card] for card in o.hand],
+        history,
+        [sum(1 << _INDEX[card] for card in cards) for cards in o.discards],
+        o.pares_declared,
+        o.juego_declared,
+    )
 
 
 class FastGame:
@@ -196,4 +220,12 @@ class FastGame:
         return [CARDS[i] for i in self.raw.pile]
 
 
-__all__ = ["CARDS", "FastGame", "decode", "encode", "play_random", "seed_key"]
+__all__ = [
+    "CARDS",
+    "FastGame",
+    "decode",
+    "encode",
+    "play_random",
+    "position",
+    "seed_key",
+]

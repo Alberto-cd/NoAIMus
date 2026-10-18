@@ -249,16 +249,23 @@ impl Game {
         Ok(())
     }
 
-    /// Replace the hands and the stock, top card first, keeping the discard pile:
-    /// one way the cards a player cannot see might lie. Every card must be in
-    /// exactly one place.
-    pub fn set_cards(&mut self, hands: [Hand; 4], stock: &[Card]) -> Result<(), String> {
+    /// Replace the hands, the stock, top card first, and, if given, the discard
+    /// pile, in the order the cards were thrown: one way the cards a player cannot
+    /// see might lie. Every card must be in exactly one place, each hand must keep
+    /// its size, and so must the stock if the pile is kept.
+    pub fn set_cards(
+        &mut self,
+        hands: [Hand; 4],
+        stock: &[Card],
+        pile: Option<&[Card]>,
+    ) -> Result<(), String> {
+        let pile = pile.unwrap_or(self.pile.as_slice());
         let mut seen = 0u64;
         let places = hands
             .iter()
             .flat_map(|h| h.as_slice())
             .chain(stock)
-            .chain(self.pile.as_slice());
+            .chain(pile);
         for &card in places {
             if card as usize >= DECK || seen & 1 << card != 0 {
                 return Err(format!("card {card} is missing, repeated or unknown"));
@@ -273,6 +280,7 @@ impl Game {
                 return Err("each hand must keep its number of cards".into());
             }
         }
+        self.pile = Stack::from_slice(pile);
         self.hands = hands;
         self.stock = Stack::from_slice(stock);
         self.stock.as_mut_slice().reverse();
