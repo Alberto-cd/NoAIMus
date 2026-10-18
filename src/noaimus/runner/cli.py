@@ -22,7 +22,7 @@ from noaimus.runner.report import report
 from noaimus.runner.results import load_tournament, save_tournament
 from noaimus.runner.runs import REFERENCE, EvaluationSettings, Trial
 from noaimus.runner.tournament import Team, play_tournament
-from noaimus.training import CmaSettings, TuningSettings, tune
+from noaimus.training import FITNESS, CmaSettings, TuningSettings, tune
 from noaimus.web import serve
 
 
@@ -119,6 +119,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=list(one.opponents),
         metavar="AGENT",
         help="the agents to tune against (default: %(default)s)",
+    )
+    tuning.add_argument(
+        "--fitness",
+        choices=FITNESS,
+        help="what a set of parameters is scored by: stones per hand or the share "
+        "of matches won (default: stones for 1+1-es, wins for cma-es)",
     )
     tuning.add_argument(
         "--step-size",
@@ -264,6 +270,8 @@ def tune_agent(
     }
     if args.agent is not None:
         shared["agent"] = args.agent
+    if args.fitness is not None:
+        shared["fitness"] = args.fitness
     if args.step_size is not None:
         shared["step_size"] = args.step_size
     try:

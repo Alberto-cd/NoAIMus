@@ -25,6 +25,11 @@ type Parameters = dict[str, float]
 # one would make an agent that only beats that one.
 POOL = ("random-low", "hand-strength", "expert")
 
+# What a set of parameters is scored by: the stones won per hand, which varies
+# less, or the share of matches won, which is what counts. They part ways for an
+# agent that calls órdago, since an órdago wins a game but scores no stones.
+FITNESS = ("stones", "wins")
+
 
 @dataclass(frozen=True, slots=True)
 class TuningSettings:
@@ -35,6 +40,7 @@ class TuningSettings:
     # The deals each trial is played on, each twice against every opponent.
     deals: int = 20
     opponents: tuple[str, ...] = POOL
+    fitness: str = "stones"
     # The standard deviation of the change made to each parameter, as a share
     # of the values it may take.
     step_size: float = 0.05
@@ -45,6 +51,8 @@ class TuningSettings:
 
     def __post_init__(self) -> None:
         _check(self.agent, self.opponents, self.step_size, self.evaluate_every)
+        if self.fitness not in FITNESS:
+            raise ValueError(f"fitness is one of {', '.join(FITNESS)}")
         if min(self.trials, self.deals, self.checkpoint_every) < 1:
             raise ValueError("trials, deals and checkpoints come one or more at a time")
 
@@ -63,6 +71,7 @@ class CmaSettings:
     # every opponent.
     deals: int = 20
     opponents: tuple[str, ...] = POOL
+    fitness: str = "wins"
     # The initial standard deviation of the search, as a share of the values
     # each parameter may take.
     step_size: float = 0.2
@@ -73,6 +82,8 @@ class CmaSettings:
 
     def __post_init__(self) -> None:
         _check(self.agent, self.opponents, self.step_size, self.evaluate_every)
+        if self.fitness not in FITNESS:
+            raise ValueError(f"fitness is one of {', '.join(FITNESS)}")
         if min(self.generations, self.deals, self.checkpoint_every) < 1:
             raise ValueError(
                 "generations, deals and checkpoints come one or more at a time"
@@ -158,11 +169,17 @@ def _one_plus_one(
             clamp=True,
         )
         deals = rng.randrange(2**32)
-        fitness = fitness_of(
-            agent, candidate, settings.opponents, settings.deals, config, deals
-        )
-        incumbent = fitness_of(
-            agent, best, settings.opponents, settings.deals, config, deals
+        fitness, incumbent = (
+            fitness_of(
+                agent,
+                params,
+                settings.opponents,
+                settings.deals,
+                config,
+                deals,
+                settings.fitness,
+            )
+            for params in (candidate, best)
         )
         accepted = fitness > incumbent
         trial = log.trial(step, candidate, fitness, accepted)
@@ -213,7 +230,15 @@ def _cma(
             deals = int(rng.integers(2**32))
             fitness = play(
                 [
-                    (agent, p, settings.opponents, settings.deals, config, deals)
+                    (
+                        agent,
+                        p,
+                        settings.opponents,
+                        settings.deals,
+                        config,
+                        deals,
+                        settings.fitness,
+                    )
                     for p in [*tried, mean]
                 ]
             )
@@ -270,7 +295,7 @@ class _Space:
         return values
 
 
-type _Game = tuple[str, Parameters, tuple[str, ...], int, GameConfig, int]
+type _Game = tuple[str, Parameters, tuple[str, ...], int, GameConfig, int, str]
 
 
 @contextmanager
@@ -296,9 +321,11 @@ def fitness_of(
     deals: int,
     config: GameConfig,
     seed: int,
+    fitness: str = "stones",
 ) -> float:
-    """The stones per hand the agent with the parameters wins against the
-    opponents, on `deals` deals drawn from the seed.
+    """How well the agent with the parameters does against the opponents, on
+    `deals` deals drawn from the seed: the stones it wins per hand, or the share
+    of matches it wins.
     """
     candidate = Team("candidate", PARAMETRISED[agent](params))
     tournament = play_evaluation(
@@ -308,4 +335,5 @@ def fitness_of(
         deals=deals,
         seed=seed,
     )
-    return standings(tournament)["candidate"].stones
+    standing = standings(tournament)["candidate"]
+    return standing.win_rate.value if fitness == "wins" else standing.stones
