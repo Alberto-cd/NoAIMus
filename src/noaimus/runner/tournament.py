@@ -6,7 +6,7 @@ See "Evaluation" in docs/STRATEGIES.md.
 import random
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 
 from noaimus.agents.strength import strength
@@ -23,7 +23,7 @@ from noaimus.engine import (
     pair_of,
 )
 from noaimus.env import Agent, Environment, Observation
-from noaimus.runner.game import agent_seeds, play_out
+from noaimus.runner.game import GameRecord, agent_seeds, play_game, play_out
 
 # A bet is a bluff if the hand would lose to most of the hands it may meet.
 _BLUFF = 0.5
@@ -220,14 +220,39 @@ def _play_match(
     return MatchResult(swapped, won.index(max(won)), tuple(games))
 
 
-def _play_game(
-    pairs: tuple[Team, Team], config: GameConfig | None, seed: int, swapped: bool
-) -> GameResult:
+def record_game(
+    first: Team,
+    second: Team,
+    config: GameConfig | None = None,
+    *,
+    seed: int,
+    swapped: bool,
+) -> GameRecord:
+    """Play again a game of a match between two teams, and return its record.
+
+    The game is the one a tournament played from the same seed, with the first
+    team at seats 1 and 3 if `swapped`: the same deals, and agents built from
+    the same seeds.
+    """
+    pairs = (second, first) if swapped else (first, second)
+    record = play_game(_agents(pairs, seed), config, seed=seed)
+    # Named by team, not by the class of the agent.
+    names = tuple(pairs[seat % 2].name for seat in range(4))
+    return replace(record, agents=names)
+
+
+def _agents(pairs: tuple[Team, Team], seed: int) -> list[Agent]:
     # Each agent gets a seed of its own, so two copies do not play alike.
-    agents = [
+    return [
         pairs[seat % 2].agent(agent_seed)
         for seat, agent_seed in enumerate(agent_seeds(seed))
     ]
+
+
+def _play_game(
+    pairs: tuple[Team, Team], config: GameConfig | None, seed: int, swapped: bool
+) -> GameResult:
+    agents = _agents(pairs, seed)
     counts: tuple[Counter[str], Counter[str]] = (Counter(), Counter())
     by_lance: tuple[dict[Lance, Counter[str]], dict[Lance, Counter[str]]] = ({}, {})
     seconds = [0.0, 0.0]
