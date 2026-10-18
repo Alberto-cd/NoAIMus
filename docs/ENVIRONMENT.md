@@ -121,15 +121,45 @@ uv run noaimus serve                  # all of the above in the browser
 
 ## Web app
 
-`noaimus serve` serves a page on `127.0.0.1` (port 8000 by default) and opens it in the browser. It has three modes:
+`noaimus serve` serves a page on `127.0.0.1` (port 8000 by default) and opens it in the browser. It has four modes:
 
 | Mode | What it does |
 | --- | --- |
 | Play | The person plays seat 0 against agents, seeing only their own hand. The game stops at each showdown and on every one of the person's turns. |
 | Watch | Two agents play each other with every hand face up. The game can be played automatically at a chosen speed, or stepped through a move or a hand at a time, in either direction. |
 | Replay | A saved game record is shown the same way as a watched game. |
+| Dashboard | Run logs and saved tournaments, as charts and tables. See below. |
 
 The server keeps the game; the page only draws it. A game is sent to the page as frames, each a snapshot of the table: one for each deal, one after each action, and one for each showdown, which shows the hands as they were scored. A watched or replayed game is sent whole. A game being played is sent as it goes, and the person's actions are checked against the legal actions on the server. In play mode, a frame holds no hand but the person's own until the table is shown them at a showdown. Any game played or watched can be downloaded as a game record.
+
+### Dashboard
+
+The dashboard finds run logs (`.jsonl`) and saved tournaments (`.json`) in the runs directory, `runs/` unless `serve --runs` names another, and in the directories below it. A tournament file can also be opened from anywhere on disk. The server computes every number, with the same code as `noaimus report`, and the page draws them:
+
+| View | Shows |
+| --- | --- |
+| Ranking | Each team's rating and win rate as a dot on its 95% interval, and its stones per hand |
+| Head to head | How often each team beats each other one, as a heatmap from red (never) through grey (even) to blue (always) |
+| Lances | The stones per hand each team wins or loses in each lance, as bars either side of zero |
+| Way of playing | How often each team says mus, bets, goes órdago, bluffs and accepts |
+
+A run log shows the run's settings and progress, how it improved, and the evaluation of any of its checkpoints. Every training chart can be drawn against the step or against the time spent training:
+
+| Chart | Shows | For |
+| --- | --- | --- |
+| Win rate and stones per hand | From each evaluation, against all the reference opponents together, with the 95% interval, and against each | Every run that evaluates its checkpoints |
+| Fitness of each trial | The fitness of every set of parameters tried, and which were kept | Tuning |
+| How each parameter moves | Every value tried, and the best so far | Tuning |
+| Training statistics | Each statistic the run logs, such as a loss or a policy entropy, as a chart of its own | Any run that logs them |
+| Rating of each checkpoint | The ratings fitted to the games the checkpoints played against each other, with the 95% interval | Self-play |
+| Opponent pool | Which agents and checkpoints were in the pool, and when | Self-play |
+| How it plays over training | How often it cuts the mus, accepts and bluffs, and how often it bets, raises and goes órdago in each lance | Every run that evaluates its checkpoints |
+
+Every chart has its values in a table under it. Clicking a point of a chart opens the evaluation of its checkpoint.
+
+- **Following a run.** While a run's log has no `end` record, the page checks it every few seconds and draws it again when it has changed, keeping the place on the page, the tables left open and the checkpoint chosen. Unless one was chosen, the latest evaluation is shown. A run that dies without logging how it ended looks the same as one still going, so the page says when the log last changed.
+- **Comparing runs.** Other runs, or the same run with other seeds, can be drawn on the same charts as the one shown: their win rate and stones per hand against all the reference opponents or against one of them, and the training statistics they all log. A run keeps its colour while others are added or removed. Curves are only comparable between runs evaluated with the same settings and rules, and the page warns when they were not.
+- **Replaying games.** An evaluation lists the games of its first deals against each opponent, both ways round. Any of them is played again from its seed, which gives the very game of the evaluation, and opens in Replay with every hand face up. Only a game the evaluation played can be asked for. The opponents of an evaluation only play the checkpoint, so an evaluation is shown from the checkpoint's side: its win rate and stones against all the opponents and against each, its lances and its way of playing, but no ranking. The address names the file shown and the runs compared with it, as `#dashboard/<file>?compare=<run>,<run>`, so a view can be bookmarked.
 
 The app uses the standard library only: `http.server` on the Python side, and plain HTML, CSS and JavaScript with no build step on the page.
 

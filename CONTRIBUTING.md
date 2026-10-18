@@ -29,8 +29,9 @@ Code is formatted in the [Black](https://black.readthedocs.io/) style with its d
 | `src/noaimus/engine/` | Rules engine. Standard library only. |
 | `src/noaimus/env/` | Agent interface, observation encoding, framework adapters |
 | `src/noaimus/agents/` | Strategies |
-| `src/noaimus/runner/` | Games, tournaments, logging |
-| `src/noaimus/web/` | Browser app for playing, watching and replaying. Standard library only. |
+| `src/noaimus/runner/` | Games, tournaments, logging, run logs |
+| `src/noaimus/training/` | Training and tuning runs |
+| `src/noaimus/web/` | Browser app for playing, watching and replaying, and the dashboard. Standard library only. |
 | `tests/` | Tests |
 
 ## Principles
@@ -75,6 +76,22 @@ git switch -c feature/hand-comparison
 git push -u origin feature/hand-comparison
 # open a pull request into develop
 ```
+
+A release from start to finish:
+
+```sh
+git switch develop && git pull
+git switch -c release/0.2.0
+# bump the version in pyproject.toml, run `uv lock`, mark the release in ROADMAP.md
+git push -u origin release/0.2.0
+# open a pull request into main, and once it is merged:
+git switch main && git pull
+git tag -a v0.2.0 -m "Release 0.2.0" && git push origin v0.2.0
+gh release create v0.2.0 --verify-tag --title "0.2.0" --notes-file notes.md
+# open a pull request from release/0.2.0 into develop, then delete the branch
+```
+
+Each release gets a [GitHub release](https://github.com/Alberto-cd/NoAIMus/releases) on its tag, with notes on what it delivers.
 
 The `git flow` command-line extension automates these steps but is not required.
 

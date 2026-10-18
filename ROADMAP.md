@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 3 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 4 are done; the rest have not been started.
 
 ## Releases
 
@@ -9,7 +9,7 @@ Each release is cut from `develop` through a `release/<version>` branch and tagg
 | Version | Milestones | What it delivers | Status |
 | --- | --- | --- | --- |
 | 0.1.0 | 0 to 3 | Rules engine, baseline agents, terminal and browser play, replays, and the tournament harness | Released |
-| 0.2.0 | 4 | Training and evaluation dashboard | Not started |
+| 0.2.0 | 4 | Training and evaluation dashboard | Released |
 | 0.3.0 | 5 | Tuned heuristic agent | Not started |
 | 0.4.0 | 6 | Search and game-theoretic agents | Not started |
 | 0.5.0 | 7 | Reinforcement learning agents | Not started |
@@ -61,18 +61,18 @@ Milestone 10 does not depend on milestones 4 to 9, so it takes whichever minor v
 
 Shows how agents improve while they train and how they compare once evaluated, so a run can be followed as it goes and compared with earlier runs afterwards. The tuning and training in milestones 5 and 7 report through it.
 
-- [ ] Run log: a file that a training run appends to as it goes, with its config, seed, steps, metrics and checkpoints
-- [ ] Evaluation during training: every few checkpoints, a fixed tournament against the reference opponents, on the same duplicate deals so curves from different runs can be compared
-- [ ] Dashboard page in the browser app that opens run logs and saved tournaments
-- [ ] Training curves: win rate with its confidence band and stones per hand against each reference opponent, by step and by time
-- [ ] Neural agents: loss, policy entropy and the other training statistics
-- [ ] Tuning: fitness per generation or trial, and how each parameter moves
-- [ ] Self-play: rating of each checkpoint against earlier ones, and which agents are in the opponent pool over time
-- [ ] Evaluation: ranking with intervals, the head-to-head matrix as a heatmap and the per-lance breakdown, for any saved tournament
-- [ ] Way of playing over training: how often an agent cuts mus, bets, raises and goes órdago in each lance, so changes in style show next to changes in strength
-- [ ] Comparing runs: curves from several runs or seeds on the same chart
-- [ ] Live updates while a run is in progress
-- [ ] From any checkpoint, open a sample of its games in the replay viewer
+- [x] Run log: a file that a training run appends to as it goes, with its config, seed, steps, metrics and checkpoints
+- [x] Evaluation during training: every few checkpoints, a fixed tournament against the reference opponents, on the same duplicate deals so curves from different runs can be compared
+- [x] Dashboard page in the browser app that opens run logs and saved tournaments
+- [x] Training curves: win rate with its confidence band and stones per hand against each reference opponent, by step and by time
+- [x] Neural agents: loss, policy entropy and the other training statistics
+- [x] Tuning: fitness per generation or trial, and how each parameter moves
+- [x] Self-play: rating of each checkpoint against earlier ones, and which agents are in the opponent pool over time
+- [x] Evaluation: ranking with intervals, the head-to-head matrix as a heatmap and the per-lance breakdown, for any saved tournament
+- [x] Way of playing over training: how often an agent cuts mus, bets, raises and goes órdago in each lance, so changes in style show next to changes in strength
+- [x] Comparing runs: curves from several runs or seeds on the same chart
+- [x] Live updates while a run is in progress
+- [x] From any checkpoint, open a sample of its games in the replay viewer
 
 **Done when:** a training run can be followed live in the browser app, and any saved run or tournament can be opened there and compared with others.
 

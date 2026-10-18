@@ -2,6 +2,9 @@
 
 A file holds the result of every game, which is all the metrics need. The games
 themselves are not kept: they can be played again from the seeds.
+
+Version 2 added the counts of each lance and of raises. A file of version 1 is
+read with those counts at zero.
 """
 
 import json
@@ -13,17 +16,29 @@ from noaimus.engine import Lance
 from noaimus.runner.log import decode_config, encode_config
 from noaimus.runner.tournament import (
     GameResult,
+    LancePlay,
     MatchResult,
     Pairing,
     Play,
     Tournament,
 )
 
-_VERSION = 1
+_VERSION = 2
+# The versions that can still be read.
+_READABLE = (1, 2)
 
 
 def tournament_to_json(tournament: Tournament) -> str:
-    data = {
+    return json.dumps(encode_tournament(tournament), ensure_ascii=False)
+
+
+def tournament_from_json(text: str) -> Tournament:
+    return decode_tournament(json.loads(text))
+
+
+def encode_tournament(tournament: Tournament) -> dict[str, Any]:
+    """The tournament as a JSON object."""
+    return {
         "version": _VERSION,
         "config": encode_config(tournament.config),
         "seed": tournament.seed,
@@ -45,12 +60,10 @@ def tournament_to_json(tournament: Tournament) -> str:
             for pairing in tournament.pairings
         ],
     }
-    return json.dumps(data, ensure_ascii=False)
 
 
-def tournament_from_json(text: str) -> Tournament:
-    data = json.loads(text)
-    if data["version"] != _VERSION:
+def decode_tournament(data: dict[str, Any]) -> Tournament:
+    if data["version"] not in _READABLE:
         raise ValueError(f"unknown tournament version {data['version']}")
     return Tournament(
         config=decode_config(data["config"]),
@@ -90,8 +103,24 @@ def _encode(game: GameResult) -> dict[str, Any]:
         "scores": list(game.scores),
         "hands": game.hands,
         "lances": {lance.value: list(game.lances[lance]) for lance in Lance},
-        "play": [asdict(play) for play in game.play],
+        "play": [_encode_play(play) for play in game.play],
     }
+
+
+def _encode_play(play: Play) -> dict[str, Any]:
+    data = asdict(play)
+    data["lances"] = {
+        lance.value: asdict(counts) for lance, counts in play.lances.items()
+    }
+    return data
+
+
+def _decode_play(data: dict[str, Any]) -> Play:
+    lances = {
+        Lance(name): LancePlay(**counts)
+        for name, counts in data.get("lances", {}).items()
+    }
+    return Play(**{**data, "lances": lances})
 
 
 def _decode(data: dict[str, Any]) -> GameResult:
@@ -102,7 +131,7 @@ def _decode(data: dict[str, Any]) -> GameResult:
         scores=_two(data["scores"]),
         hands=data["hands"],
         lances={Lance(name): _two(stones) for name, stones in data["lances"].items()},
-        play=(Play(**first), Play(**second)),
+        play=(_decode_play(first), _decode_play(second)),
     )
 
 

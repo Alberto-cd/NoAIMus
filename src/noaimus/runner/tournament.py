@@ -6,7 +6,7 @@ See "Evaluation" in docs/STRATEGIES.md.
 import random
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 
 from noaimus.agents.strength import strength
@@ -23,7 +23,7 @@ from noaimus.engine import (
     pair_of,
 )
 from noaimus.env import Agent, Environment, Observation
-from noaimus.runner.game import agent_seeds, play_out
+from noaimus.runner.game import GameRecord, agent_seeds, play_game, play_out
 
 # A bet is a bluff if the hand would lose to most of the hands it may meet.
 _BLUFF = 0.5
@@ -36,6 +36,20 @@ class Team:
     name: str
     # Builds an agent from a seed, which a deterministic one ignores.
     agent: Callable[[int], Agent]
+
+
+@dataclass(frozen=True, slots=True)
+class LancePlay:
+    """What the two players of a team did in one lance of a game, as counts."""
+
+    # Its turns to speak, and the envidos and órdagos among them, raises
+    # included.
+    turns: int = 0
+    bets: int = 0
+    ordagos: int = 0
+    # Its turns to answer a bet, and the raises among them.
+    answers: int = 0
+    raises: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,9 +70,13 @@ class Play:
     ordagos: int = 0
     # The bets made with a hand that would lose to most of those it may meet.
     bluffs: int = 0
-    # Its turns to answer a bet, and the times it accepted or raised.
+    # Its turns to answer a bet, the times it accepted or raised, and the times
+    # it raised.
     answers: int = 0
     accepted: int = 0
+    raises: int = 0
+    # The same counts lance by lance, for the lances it spoke in.
+    lances: Mapping[Lance, LancePlay] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +157,41 @@ def play_tournament(
     best_of: int = 1,
 ) -> Tournament:
     """Play every team against every other, on `deals` deals drawn from the seed."""
+    seeds = _deal_seeds(teams, deals, seed)
+    pairings = tuple(
+        play_pairing(first, second, config, seeds=seeds, best_of=best_of)
+        for first, second in combinations(teams, 2)
+    )
     names = tuple(team.name for team in teams)
+    return Tournament(config or GameConfig(), seed, deals, best_of, names, pairings)
+
+
+def play_evaluation(
+    candidate: Team,
+    opponents: Sequence[Team],
+    config: GameConfig | None = None,
+    *,
+    deals: int,
+    seed: int,
+    best_of: int = 1,
+) -> Tournament:
+    """Play one team against each of the others, on `deals` deals from the seed.
+
+    The opponents do not play each other. The deals are those a tournament
+    between the same teams would be played on.
+    """
+    teams = [candidate, *opponents]
+    seeds = _deal_seeds(teams, deals, seed)
+    pairings = tuple(
+        play_pairing(candidate, opponent, config, seeds=seeds, best_of=best_of)
+        for opponent in opponents
+    )
+    names = tuple(team.name for team in teams)
+    return Tournament(config or GameConfig(), seed, deals, best_of, names, pairings)
+
+
+def _deal_seeds(teams: Sequence[Team], deals: int, seed: int) -> list[int]:
+    names = [team.name for team in teams]
     if len(set(names)) != len(names):
         raise ValueError("every team needs a name of its own")
     if len(teams) < 2:
@@ -147,12 +199,7 @@ def play_tournament(
     if deals < 1:
         raise ValueError("a tournament takes at least one deal")
     rng = random.Random(seed)
-    seeds = [rng.randrange(2**32) for _ in range(deals)]
-    pairings = tuple(
-        play_pairing(first, second, config, seeds=seeds, best_of=best_of)
-        for first, second in combinations(teams, 2)
-    )
-    return Tournament(config or GameConfig(), seed, deals, best_of, names, pairings)
+    return [rng.randrange(2**32) for _ in range(deals)]
 
 
 def _play_match(
@@ -173,46 +220,93 @@ def _play_match(
     return MatchResult(swapped, won.index(max(won)), tuple(games))
 
 
-def _play_game(
-    pairs: tuple[Team, Team], config: GameConfig | None, seed: int, swapped: bool
-) -> GameResult:
+def record_game(
+    first: Team,
+    second: Team,
+    config: GameConfig | None = None,
+    *,
+    seed: int,
+    swapped: bool,
+) -> GameRecord:
+    """Play again a game of a match between two teams, and return its record.
+
+    The game is the one a tournament played from the same seed, with the first
+    team at seats 1 and 3 if `swapped`: the same deals, and agents built from
+    the same seeds.
+    """
+    pairs = (second, first) if swapped else (first, second)
+    record = play_game(_agents(pairs, seed), config, seed=seed)
+    # Named by team, not by the class of the agent.
+    names = tuple(pairs[seat % 2].name for seat in range(4))
+    return replace(record, agents=names)
+
+
+def _agents(pairs: tuple[Team, Team], seed: int) -> list[Agent]:
     # Each agent gets a seed of its own, so two copies do not play alike.
-    agents = [
+    return [
         pairs[seat % 2].agent(agent_seed)
         for seat, agent_seed in enumerate(agent_seeds(seed))
     ]
+
+
+def _play_game(
+    pairs: tuple[Team, Team], config: GameConfig | None, seed: int, swapped: bool
+) -> GameResult:
+    agents = _agents(pairs, seed)
     counts: tuple[Counter[str], Counter[str]] = (Counter(), Counter())
+    by_lance: tuple[dict[Lance, Counter[str]], dict[Lance, Counter[str]]] = ({}, {})
     seconds = [0.0, 0.0]
 
     def watch(observation: Observation, action: Action, taken: float) -> None:
         team = pair_of(observation.seat) ^ swapped
         seconds[team] += taken
-        _count(counts[team], observation, action)
+        _count(counts[team], by_lance[team], observation, action)
 
     game = play_out(agents, Environment(config, seed), watch).game
-    play = (
-        Play(seconds=seconds[0], **counts[0]),
-        Play(seconds=seconds[1], **counts[1]),
+    play = tuple(
+        Play(
+            seconds=seconds[team],
+            lances={
+                lance: LancePlay(**by_lance[team][lance])
+                for lance in Lance
+                if lance in by_lance[team]
+            },
+            **counts[team],
+        )
+        for team in (0, 1)
     )
-    return _result(game, seed, swapped, play)
+    return _result(game, seed, swapped, (play[0], play[1]))
 
 
-def _count(counts: Counter[str], observation: Observation, action: Action) -> None:
+def _count(
+    counts: Counter[str],
+    by_lance: dict[Lance, Counter[str]],
+    observation: Observation,
+    action: Action,
+) -> None:
     counts["decisions"] += 1
     if observation.phase is Phase.MUS:
         counts["mus_turns"] += 1
         counts["mus"] += isinstance(action, Mus)
     elif observation.phase is Phase.BETTING:
         assert observation.lance is not None
+        lance = by_lance.setdefault(observation.lance, Counter())
         counts["bet_turns"] += 1
-        if isinstance(action, Envido | Ordago):
+        lance["turns"] += 1
+        betting = isinstance(action, Envido | Ordago)
+        if betting:
             held = strength(observation.hand, observation.lance, observation.kings)
             counts["bets"] += 1
             counts["ordagos"] += isinstance(action, Ordago)
             counts["bluffs"] += held < _BLUFF
+            lance["bets"] += 1
+            lance["ordagos"] += isinstance(action, Ordago)
         if observation.bet is not None:
             counts["answers"] += 1
             counts["accepted"] += not isinstance(action, NoQuiero)
+            counts["raises"] += betting
+            lance["answers"] += 1
+            lance["raises"] += betting
 
 
 def _result(

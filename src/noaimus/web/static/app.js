@@ -678,6 +678,7 @@ function download() {
 // Setup
 
 function selectTab(mode) {
+  document.body.dataset.mode = mode;
   for (const tab of $$(".tabs button")) {
     tab.setAttribute("aria-selected", String(tab.dataset.mode === mode));
   }
@@ -690,6 +691,8 @@ function formValues() {
   const form = $("#setup");
   const values = Object.fromEntries(new FormData(form));
   delete values.record;
+  delete values.file;
+  delete values.tournament;
   values.target = Number(values.target);
   values.seed = values.seed === "" ? null : Number(values.seed);
   return values;
@@ -727,6 +730,11 @@ async function setup() {
       selectTab(state.mode);
       showError(null);
       render();
+      if (state.mode === "dashboard") guarded(openDashboard);
+      else {
+        stopFollowing();
+        if (location.hash) history.replaceState(null, "", location.pathname);
+      }
     });
   }
 
@@ -836,4 +844,10 @@ async function setup() {
   });
 }
 
-setup().catch(showError);
+// The address is read once every script of the page has run: dashboard.js comes
+// after this one, and the agents may be loaded before it.
+const loaded = new Promise((resolve) => {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", resolve, { once: true });
+  else resolve();
+});
+setup().then(() => loaded).then(() => guarded(openFromAddress)).catch(showError);

@@ -13,6 +13,7 @@
     <button role="tab" data-mode="play" aria-selected="true">Play</button>
     <button role="tab" data-mode="watch">Watch</button>
     <button role="tab" data-mode="replay">Replay</button>
+    <button role="tab" data-mode="dashboard">Dashboard</button>
   </nav>
 </header>
 
@@ -41,6 +42,14 @@
     </label>
     <span class="hint">A file saved with <code>noaimus play --log</code> or downloaded here.</span>
   </div>
+  <div class="fields" data-for="dashboard">
+    <label>Run or tournament <select name="file" id="dash-file"></select></label>
+    <button type="button" id="dash-refresh">Refresh</button>
+    <label class="file">Or open a tournament
+      <input name="tournament" type="file" accept=".json,application/json">
+    </label>
+    <span class="hint" id="dash-hint"></span>
+  </div>
 </form>
 
 <main class="layout">
@@ -66,9 +75,14 @@
   </aside>
 </main>
 
+<main id="dashboard" class="dashboard" aria-live="polite"></main>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+
 <footer id="controls" class="controls"></footer>
 <p id="error" class="error" role="alert" hidden></p>
 
 <script src="/static/app.js"></script>
+<script src="/static/charts.js"></script>
+<script src="/static/dashboard.js"></script>
 </body>
 </html>

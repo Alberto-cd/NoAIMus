@@ -1,6 +1,6 @@
 # Strategies
 
-This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the rule-based baselines and the evaluation are implemented.
+This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the rule-based baselines, the evaluation and a first tuning run are implemented.
 
 A strategy is anything that, given what a player can see and the legal actions, picks an action. See [ENVIRONMENT.md](ENVIRONMENT.md) for what an agent observes and can do.
 
@@ -66,6 +66,20 @@ Take a heuristic agent with tunable numbers — betting thresholds, bluff freque
 
 The quantity being optimised is noisy — it is a win rate estimated from a finite number of games — so the number of evaluation games per candidate matters as much as the optimiser. Tuning against a single fixed opponent produces an agent specialised against that opponent; tune against a mixed pool.
 
+### Tuning
+
+A first, small tuning run is implemented, mostly to give the [run log](#run-logs) and the training dashboard a real run to show. It tunes the five thresholds of the hand-strength agent with a (1+1) evolution strategy:
+
+- Each trial adds Gaussian noise, of standard deviation `--step-size`, to every threshold of the best set found so far, keeping each between 0 and 1.
+- The new set and the best are played on the same deals, fresh for every trial, against a mixed pool of opponents: by default `random-low`, `hand-strength` and `expert`. Playing both on the same deals cancels most of the luck that would otherwise decide which is kept.
+- The fitness is the stones won per hand, which has less variance than the win rate. The new set is kept if it wins more.
+
+```sh
+uv run noaimus tune runs/hand-strength.jsonl --trials 100 --seed 1
+```
+
+A checkpoint of the best set is taken every `--checkpoint-every` trials, and every `--evaluate-every` checkpoints is evaluated; the untuned agent and the final checkpoint are always both.
+
 ## Training
 
 For every strategy that needs training, the repo will hold:
@@ -74,6 +88,29 @@ For every strategy that needs training, the repo will hold:
 - the seed;
 - the resulting parameters or model, or instructions to regenerate them;
 - a learning curve measured against the fixed baselines, not only against itself.
+
+### Run logs
+
+A training run appends to a log as it goes, so it can be followed while it runs and compared with other runs afterwards. The log is a [JSON Lines](https://jsonlines.org/) file: one JSON object per line, each with a `type`. The first is the run itself; the others follow in the order they happen.
+
+| Type | Holds |
+| --- | --- |
+| `run` | The method, the game configuration, the seed, the method's own settings, the evaluation settings, and when the run started |
+| `stats` | Training statistics at a step, by name: a loss, a policy entropy, the fitness of the best set so far |
+| `trial` | A set of parameters a tuning run tried, its fitness, and whether it was kept |
+| `checkpoint` | The agent at a step, as the name of a parametrised agent and its parameters, which is enough to build it again |
+| `evaluation` | A checkpoint's evaluation tournament, every game result of it, as a saved tournament holds them |
+| `league` | A self-play checkpoint against earlier checkpoints, on the evaluation's deals. The dashboard fits one set of ratings to all of a run's leagues together, so checkpoints from any step are on one scale |
+| `pool` | The opponents a self-play run trains against from a step on |
+| `end` | Whether the run finished, was stopped or failed |
+
+Every record is written to disk as soon as it is logged. A reader leaves out a last line still being written, and skips records of a type it does not know. A log is never written over.
+
+Times are the seconds spent training, counted from the start of the run without the time taken by evaluations, so runs that are evaluated more or less often can be compared by time.
+
+### Evaluation during training
+
+Every few checkpoints, the checkpoint plays a fixed tournament against the reference opponents: every baseline by default, each on 100 deals played twice with the seats swapped. The opponents do not play each other. The deals come from the evaluation's own seed, not the run's, so every run evaluated with the same settings plays the same deals and their curves can be compared directly. The tournament is kept whole in the log, so the dashboard can compute any metric of [Evaluation](#evaluation) from it, and any of its games can be played again.
 
 ## Evaluation
 
@@ -90,11 +127,12 @@ A tournament does all of this in one command, for the agents named or for all of
 uv run noaimus tournament --seed 1 --deals 200            # every agent, single games
 uv run noaimus tournament --best-of 3 --save results.json # matches of three, kept in a file
 uv run noaimus report results.json                        # the tables of a saved tournament
+uv run noaimus serve                                      # the same as charts, in the Dashboard tab
 ```
 
 Every two teams in a tournament play the same deals, which are drawn from the seed. A seed fixes the cards that come off the stock, so the two games of a duplicate pair start alike and stay alike until the players discard differently.
 
-A saved tournament holds the result of every game: its seed, winner, score, number of hands, stones by lance, and the counts behind the behavioural statistics. The games themselves are not kept, since each can be played again from its seed.
+A saved tournament holds the result of every game: its seed, winner, score, number of hands, stones by lance, and the counts behind the behavioural statistics, for the whole game and lance by lance. The games themselves are not kept, since each can be played again from its seed. Tournaments saved before the counts by lance were added are still read, with those counts at zero.
 
 ### Metrics
 
@@ -113,7 +151,7 @@ How the reported numbers are computed:
 - **Win rate.** The share of matches won. The unit is the deal, not the match: a team's result on a deal is the share of the matches played on it that the team won. The two matches of a duplicate pair are not independent, which is why they are played, so the interval is a 95% Wilson interval for as many independent matches as would give the standard error measured across the deals. Against the whole pool, a deal's result is the share of all the matches played on it.
 - **Stone difference.** Stones scored minus stones conceded, divided by the hands played, counting only the stones that fit within the game target. The per-lance breakdown splits the same number by lance, so its columns add up to it.
 - **Rating.** The Bradley-Terry fit to every match, on the Elo scale with the pool averaging 1500: a team 400 points above another is expected to win ten matches of every eleven. Unlike running Elo it does not depend on the order of play. Each team is given half a win and half a loss against each opponent, so that winning everything does not give an infinite rating. The interval is a bootstrap: the ratings are fitted again 200 times to the tournament with its deals drawn at random with replacement, and the interval runs from the 2.5th to the 97.5th percentile. The draws follow from the tournament's seed.
-- **Behavioural statistics.** *Mus* is how often a team says mus when asked. *Bets* is how often it bets or raises on its turns to speak in a lance, and *órdagos* how often it does so with an órdago. *Bluffs* is the share of its bets made with a hand that would lose to most of the opposing hands that take part in the lance. *Accepts* is how often it accepts or raises a bet it has to answer.
+- **Behavioural statistics.** *Mus* is how often a team says mus when asked. *Bets* is how often it bets or raises on its turns to speak in a lance, and *órdagos* how often it does so with an órdago. *Bluffs* is the share of its bets made with a hand that would lose to most of the opposing hands that take part in the lance. *Accepts* is how often it accepts or raises a bet it has to answer, and *raises* how often it raises one. Bets, órdagos and raises are also measured lance by lance; the dashboard shows them over training.
 - **Decision time.** The time an agent takes to choose an action, averaged over all its actions. It depends on the machine, and includes whatever an agent computes once and keeps, so compare orders of magnitude, not digits.
 
 ### Baseline results
