@@ -161,8 +161,8 @@ def test_fitness_is_the_stones_per_hand_or_the_share_of_matches_won() -> None:
         CmaSettings(fitness="luck")
 
 
-def test_cma_es_tunes_against_itself_and_not_the_random_agent() -> None:
-    assert CmaSettings().opponents == ("hand-strength", "expert", "self")
+def test_cma_es_tunes_against_itself_as_well() -> None:
+    assert CmaSettings().opponents == ("hand-strength", "expert", "self", "random-low")
 
 
 def test_the_opponent_self_is_the_agent_as_tuned_so_far() -> None:
