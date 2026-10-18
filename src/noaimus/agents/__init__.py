@@ -1,6 +1,7 @@
 """Agents: map an observation and a set of legal actions to an action."""
 
 from collections.abc import Callable, Mapping
+from dataclasses import asdict
 from typing import Any
 
 from noaimus.agents.baselines import (
@@ -12,9 +13,10 @@ from noaimus.agents.baselines import (
     exponential,
     uniform,
 )
-from noaimus.agents.expert import ExpertAgent
+from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
 from noaimus.agents.strength import Odds, odds, strength
+from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.env import Agent
 
 # The agents that can be chosen by name. Each is built from a seed, which the
@@ -25,6 +27,7 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "passive": lambda seed: PassiveAgent(),
     "hand-strength": lambda seed: HandStrengthAgent(),
     "expert": lambda seed: ExpertAgent(),
+    "tuned-expert": lambda seed: ExpertAgent(TUNED_EXPERT, seed),
 }
 
 # The agents that take parameters, which a tuning run searches over and a
@@ -33,13 +36,28 @@ PARAMETRISED: dict[str, Callable[[Mapping[str, Any]], Callable[[int], Agent]]] =
     "hand-strength": lambda params: (
         lambda seed: HandStrengthAgent(Thresholds(**params))
     ),
+    "expert": lambda params: lambda seed: ExpertAgent(ExpertParameters(**params), seed),
+}
+
+# The parametrised agents a tuning run can search over: their default
+# parameters, and the values each may take.
+TUNABLE: dict[str, tuple[Mapping[str, float], Mapping[str, tuple[float, float]]]] = {
+    "hand-strength": (
+        asdict(Thresholds()),
+        dict.fromkeys(asdict(Thresholds()), (0.0, 1.0)),
+    ),
+    "expert": (asdict(ExpertParameters()), EXPERT_RANGES),
 }
 
 __all__ = [
     "AGENTS",
+    "EXPERT_RANGES",
     "PARAMETRISED",
+    "TUNABLE",
+    "TUNED_EXPERT",
     "Distribution",
     "ExpertAgent",
+    "ExpertParameters",
     "HandStrengthAgent",
     "HumanAgent",
     "Odds",

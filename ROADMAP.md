@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 4 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 5 are done; the rest have not been started.
 
 ## Releases
 
@@ -10,7 +10,7 @@ Each release is cut from `develop` through a `release/<version>` branch and tagg
 | --- | --- | --- | --- |
 | 0.1.0 | 0 to 3 | Rules engine, baseline agents, terminal and browser play, replays, and the tournament harness | Released |
 | 0.2.0 | 4 | Training and evaluation dashboard | Released |
-| 0.3.0 | 5 | Tuned heuristic agent | Not started |
+| 0.3.0 | 5 | Tuned heuristic agent | Released |
 | 0.4.0 | 6 | Search and game-theoretic agents | Not started |
 | 0.5.0 | 7 | Reinforcement learning agents | Not started |
 | 0.6.0 | 8 | Explanations in the browser app | Not started |
@@ -78,8 +78,10 @@ Shows how agents improve while they train and how they compare once evaluated, s
 
 ## 5. Optimization
 
-- [ ] Parametrised heuristic agent
-- [ ] Evolutionary and/or Bayesian tuning against a mixed opponent pool
+- [x] Parametrised heuristic agent: the expert, with bluff frequencies by lance
+- [x] Evolutionary tuning against a mixed opponent pool: a (1+1) evolution strategy and CMA-ES, scored by stones per hand or by matches won
+
+**Done when:** a tuned agent beats the untuned expert, with the 95% interval of its win rate above 50%, on deals not used in tuning, and the run that found it can be repeated from its seed.
 
 ## 6. Game-theoretic and search
 

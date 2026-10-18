@@ -6,7 +6,7 @@ The name is a pun on *"no hay mus"*, the call that ends the card-swapping and st
 
 NoAIMus is a simulation environment for the Spanish card game **mus**, built to pit different playing strategies against each other and measure which ones play best.
 
-> **Status: early development.** The rules engine, the agent interface and the rule-based baseline agents are implemented; a person can play against them from the terminal or the browser, and a tournament compares them with each other. A dashboard in the browser follows training runs as they go and compares them, but the only training so far is a small tuning run of the hand-strength agent's thresholds. There is no trained agent yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
+> **Status: early development.** The rules engine, the agent interface and the rule-based baseline agents are implemented; a person can play against them from the terminal or the browser, and a tournament compares them with each other. A dashboard in the browser follows training runs as they go and compares them. The strongest agent so far is the expert heuristic with its parameters tuned by CMA-ES, which beats the hand-set expert in about 61% of games and every other agent too; nothing has been trained by reinforcement learning or search yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
 
 ## What this project is
 
@@ -89,10 +89,11 @@ uv run noaimus tournament --seed 1 --save results.json
 uv run noaimus report results.json
 ```
 
-Tune the hand-strength agent's thresholds, logging the run as it goes. The log holds every trial, checkpoint and evaluation; see [docs/STRATEGIES.md](docs/STRATEGIES.md#run-logs):
+Tune a parametrised agent, logging the run as it goes: the hand-strength agent's thresholds with a (1+1) evolution strategy, or the expert's parameters with CMA-ES. The log holds every trial, checkpoint and evaluation; see [docs/STRATEGIES.md](docs/STRATEGIES.md#tuning):
 
 ```sh
 uv run noaimus tune runs/hand-strength.jsonl --trials 100 --seed 1
+uv run noaimus tune runs/expert.jsonl --method cma-es --generations 100 --seed 1
 ```
 
 `noaimus serve` shows the runs and tournaments saved in `runs/` in its Dashboard tab: the ranking with its intervals, the head-to-head matrix as a heatmap, the stones won in each lance, and the evaluation of every checkpoint of a run.

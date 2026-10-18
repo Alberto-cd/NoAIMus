@@ -1,9 +1,18 @@
+import random
 from itertools import combinations
 
 import pytest
 
 from helpers import cards, hand, table
-from noaimus.agents import AGENTS, ExpertAgent, odds, strength
+from noaimus.agents import (
+    AGENTS,
+    EXPERT_RANGES,
+    PARAMETRISED,
+    ExpertAgent,
+    ExpertParameters,
+    odds,
+    strength,
+)
 from noaimus.engine import (
     Action,
     Discard,
@@ -27,19 +36,21 @@ from noaimus.runner import Team, play_game, play_pairing
 OTHERS = ("C 7 6 4", "S 5 4 A", "7 6 5 4")
 
 
-def opening(text: str, **options: object) -> Action:
+def opening(text: str, agent: ExpertAgent | None = None, **options: object) -> Action:
     """What the expert at seat 0, the mano, does first in grande with the hand."""
     environment = table(text, *OTHERS, **options)
     environment.step(NoMus())
-    return ExpertAgent().act(environment.observation())
+    return (agent or ExpertAgent()).act(environment.observation())
 
 
-def answer(text: str, bet: Action, **options: object) -> Action:
+def answer(
+    text: str, bet: Action, agent: ExpertAgent | None = None, **options: object
+) -> Action:
     """What the expert at seat 1 answers when seat 0, the mano, bets in grande."""
     environment = table("C C S 4", text, "S 7 6 5", "S 6 5 A", **options)
     environment.step(NoMus())
     environment.step(bet)
-    return ExpertAgent().act(environment.observation())
+    return (agent or ExpertAgent()).act(environment.observation())
 
 
 def juego_against_a_bet(mano: int) -> Environment:
@@ -181,3 +192,78 @@ def test_the_expert_beats_the_hand_strength_agent() -> None:
     expert, other = (Team(name, AGENTS[name]) for name in ("expert", "hand-strength"))
     pairing = play_pairing(expert, other, seeds=range(50))
     assert sum(match.winner == 0 for match in pairing.matches) > 55
+
+
+def test_the_expert_with_its_own_parameters_is_the_expert() -> None:
+    built = PARAMETRISED["expert"]({})
+    for seed in range(3):
+        agents = [ExpertAgent() if seat % 2 else built(seed) for seat in range(4)]
+        assert play_game(agents, seed=seed) == play_game(
+            [ExpertAgent() for _ in range(4)], seed=seed
+        )
+    assert built(0).name == "ExpertAgent"
+
+
+def test_the_parameters_change_how_the_expert_plays() -> None:
+    timid = ExpertAgent(ExpertParameters(bet=0.9))
+    assert opening("R R 7 5") == Envido(2)
+    assert opening("R R 7 5", timid) == Paso()
+    assert timid.name == "ExpertAgent(bet=0.9)"
+
+
+def test_the_expert_bluffs_as_often_as_it_is_told() -> None:
+    always = ExpertAgent(ExpertParameters(bluff_grande=1.0))
+    assert opening("C S 7 5", always) == Envido(2)
+    # Only in the lances it is told to.
+    assert opening("C S 7 5", ExpertAgent(ExpertParameters(bluff_chica=1.0))) == Paso()
+    sometimes = [
+        opening("C S 7 5", ExpertAgent(ExpertParameters(bluff_grande=0.3), seed))
+        for seed in range(200)
+    ]
+    assert 40 < sometimes.count(Envido(2)) < 80
+
+
+def test_the_expert_bluffs_the_same_way_from_the_same_seed() -> None:
+    parameters = ExpertParameters(bluff_grande=0.5, bluff_pares=0.5)
+    games = [
+        play_game([ExpertAgent(parameters, seat) for seat in range(4)], seed=7)
+        for _ in range(2)
+    ]
+    assert games[0] == games[1]
+
+
+@pytest.mark.parametrize(
+    "wrong", [{"bet": 1.5}, {"cut": -1.0}, {"margin": -2.0}, {"scale": 0.0}]
+)
+def test_the_expert_takes_parameters_only_within_their_range(
+    wrong: dict[str, float],
+) -> None:
+    with pytest.raises(ValueError):
+        ExpertParameters(**wrong)
+
+
+def test_the_expert_raises_only_as_far_as_the_rules_allow() -> None:
+    # A bet of 39 stones leaves no room to raise in a game to 40.
+    eager = ExpertAgent(ExpertParameters(big_bet=40.0))
+    assert answer("R R C 7", Envido(39), agent=eager) == Quiero()
+
+
+def test_the_expert_plays_legal_games_with_any_parameters_in_range() -> None:
+    rng = random.Random(0)
+    for seed in range(20):
+        parameters = [
+            ExpertParameters(
+                **{name: rng.uniform(*span) for name, span in EXPERT_RANGES.items()}
+            )
+            for _ in range(2)
+        ]
+        agents = [ExpertAgent(parameters[seat % 2], seat) for seat in range(4)]
+        record = play_game(agents, seed=seed)
+        assert max(record.scores) == 40
+
+
+def test_the_tuned_expert_beats_the_expert() -> None:
+    tuned, expert = (Team(name, AGENTS[name]) for name in ("tuned-expert", "expert"))
+    pairing = play_pairing(tuned, expert, seeds=range(200))
+    # About 61% of 400; 55% would be well outside its measured interval.
+    assert sum(match.winner == 0 for match in pairing.matches) > 220

@@ -108,7 +108,7 @@ def test_a_run_log_is_never_written_over(tmp_path: Path) -> None:
 def test_a_checkpoint_needs_an_agent_that_can_be_built_again(tmp_path: Path) -> None:
     with log(tmp_path / "run.jsonl") as run:
         with pytest.raises(ValueError):
-            run.checkpoint(0, "expert", {})
+            run.checkpoint(0, "passive", {})
         run.checkpoint(0, "hand-strength", {})
         with pytest.raises(ValueError):
             run.checkpoint(0, "hand-strength", {})
@@ -179,7 +179,7 @@ def tuned(path: Path, seed: int = 1) -> Thresholds:
     settings = TuningSettings(
         trials=4, deals=2, opponents=("random-low",), checkpoint_every=2
     )
-    return tune(path, settings, seed=seed, evaluation=QUICK)
+    return Thresholds(**tune(path, settings, seed=seed, evaluation=QUICK))
 
 
 def test_a_tuning_run_logs_every_trial_and_its_checkpoints(tmp_path: Path) -> None:
@@ -255,7 +255,7 @@ def test_the_tune_command_logs_a_run(
     main(arguments)
     out = capsys.readouterr().out
     assert "Seed 3" in out
-    assert "Best thresholds" in out
+    assert "Best parameters" in out
     run = load_run(path)
     assert (run.seed, run.config.target) == (3, 30)
     assert run.evaluation.opponents == ("random",)

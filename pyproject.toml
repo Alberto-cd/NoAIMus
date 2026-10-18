@@ -1,12 +1,14 @@
 [project]
 name = "noaimus"
-version = "0.2.0"
+version = "0.3.0"
 description = "AI agents that play Spanish mus"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "numpy>=2.0",
+]
 
 [project.scripts]
 noaimus = "noaimus.runner.cli:main"
