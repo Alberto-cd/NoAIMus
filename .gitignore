@@ -22,3 +22,7 @@ htmlcov/
 
 # Training runs
 runs/
+
+# Rust
+core/target/
+src/noaimus/*.so

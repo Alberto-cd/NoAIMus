@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 5 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 5 are done and milestone 6 is under way; the rest have not been started.
 
 ## Releases
 
@@ -11,7 +11,7 @@ Each release is cut from `develop` through a `release/<version>` branch and tagg
 | 0.1.0 | 0 to 3 | Rules engine, baseline agents, terminal and browser play, replays, and the tournament harness | Released |
 | 0.2.0 | 4 | Training and evaluation dashboard | Released |
 | 0.3.0 | 5 | Tuned heuristic agent | Released |
-| 0.4.0 | 6 | Search and game-theoretic agents | Not started |
+| 0.4.0 | 6 | Search and game-theoretic agents | In progress |
 | 0.5.0 | 7 | Reinforcement learning agents | Not started |
 | 0.6.0 | 8 | Explanations in the browser app | Not started |
 | 1.0.0 | 9 | Full tournament and written analysis; agent interface and log format considered stable | Not started |
@@ -85,9 +85,12 @@ Shows how agents improve while they train and how they compare once evaluated, s
 
 ## 6. Game-theoretic and search
 
-- [ ] Determinised Monte Carlo agent
+- [x] The rules engine in Rust, playing the same games as the Python engine, with cheap copies and hidden cards that can be dealt again
+- [ ] Determinised Monte Carlo agent, looking ahead for stones this hand or, as an option, for the game
 - [ ] Information-set MCTS agent
-- [ ] CFR on an abstracted or single-hand version of the game
+- [ ] CFR on an abstracted single hand, with its exploitability shown in the dashboard
+
+**Done when:** with a fixed time for each decision, the strongest search agent beats the tuned expert, with the 95% interval of its win rate above 50%, on deals not used to build it; the other search agents are ranked against it; and CFR's exploitability is shown falling as it trains.
 
 ## 7. Reinforcement learning
 
@@ -142,5 +145,4 @@ These block or shape the milestones above. The reasoning behind each is in [docs
 
 | Decision | Blocks |
 | --- | --- |
-| Engine performance approach | Milestones 6 and 7 |
 | Whether to model señas | Nothing yet |
