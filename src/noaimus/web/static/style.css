@@ -734,6 +734,38 @@ body:not([data-mode="dashboard"]) #dashboard { display: none; }
 .pickbar select { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); }
 .pickbar .note { margin: 0; }
 
+/* Comparing runs, following one live, and replaying its games */
+.compare > summary { cursor: pointer; list-style: none; }
+.compare > summary::-webkit-details-marker { display: none; }
+.compare > summary h2 { display: inline; }
+.compare > summary::after { content: " ▸"; color: var(--muted); }
+.compare[open] > summary::after { content: " ▾"; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 12px; font-size: 13px; }
+.checks .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.checks .key { width: 14px; height: 2px; background: var(--c); }
+.compare .picker { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; margin-bottom: 12px; }
+.compare .picker select { padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); }
+.compare .dash-grid { margin-bottom: 12px; }
+.compare h3.group { margin: 4px 0 10px; }
+.warn { margin: 0 0 10px; padding: 6px 10px; border-radius: 6px; font-size: 13px;
+  background: color-mix(in srgb, var(--status-warning) 18%, transparent); }
+.warn::before { content: "⚠ "; }
+.small { font-size: 12px; }
+.games button.replay {
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+}
+.games button.replay:hover { border-color: var(--accent); }
+.games td.won::before, .games td.lost::before { content: "●"; margin-right: 6px; font-size: 10px; }
+.games td.won::before { color: var(--status-good); }
+.games td.lost::before { color: var(--status-critical); }
+.run-status.running::before { animation: live 1.6s ease-in-out infinite; }
+@keyframes live { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .run-status.running::before { animation: none; } }
+
 /* Training charts */
 .filters { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }

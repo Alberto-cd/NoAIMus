@@ -731,7 +731,10 @@ async function setup() {
       showError(null);
       render();
       if (state.mode === "dashboard") guarded(openDashboard);
-      else if (location.hash) history.replaceState(null, "", location.pathname);
+      else {
+        stopFollowing();
+        if (location.hash) history.replaceState(null, "", location.pathname);
+      }
     });
   }
 
