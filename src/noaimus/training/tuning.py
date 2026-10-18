@@ -25,6 +25,14 @@ type Parameters = dict[str, float]
 # one would make an agent that only beats that one.
 POOL = ("random-low", "hand-strength", "expert")
 
+# An opponent that is the agent itself, as the run has it so far: the best set
+# of a (1+1) run, or the mean of a CMA-ES generation.
+SELF = "self"
+
+# CMA-ES leaves out the random agent, whose wild bets teach the agent habits
+# that only pay against it, and plays itself instead.
+CMA_POOL = ("hand-strength", "expert", SELF)
+
 # What a set of parameters is scored by: the stones won per hand, which varies
 # less, or the share of matches won, which is what counts. They part ways for an
 # agent that calls órdago, since an órdago wins a game but scores no stones.
@@ -70,7 +78,7 @@ class CmaSettings:
     # The deals every point of a generation is played on, each twice against
     # every opponent.
     deals: int = 20
-    opponents: tuple[str, ...] = POOL
+    opponents: tuple[str, ...] = CMA_POOL
     fitness: str = "wins"
     # The initial standard deviation of the search, as a share of the values
     # each parameter may take.
@@ -97,7 +105,7 @@ def _check(
 ) -> None:
     if agent not in TUNABLE:
         raise ValueError(f"there is no agent called {agent!r} that can be tuned")
-    unknown = [name for name in opponents if name not in AGENTS]
+    unknown = [name for name in opponents if name not in AGENTS and name != SELF]
     if unknown:
         raise ValueError(f"there is no agent called {unknown[0]!r}")
     if evaluate_every < 1 or not opponents or step_size <= 0:
@@ -178,6 +186,7 @@ def _one_plus_one(
                 config,
                 deals,
                 settings.fitness,
+                itself=best,
             )
             for params in (candidate, best)
         )
@@ -238,6 +247,7 @@ def _cma(
                         config,
                         deals,
                         settings.fitness,
+                        mean,
                     )
                     for p in [*tried, mean]
                 ]
@@ -295,7 +305,9 @@ class _Space:
         return values
 
 
-type _Game = tuple[str, Parameters, tuple[str, ...], int, GameConfig, int, str]
+type _Game = tuple[
+    str, Parameters, tuple[str, ...], int, GameConfig, int, str, Parameters
+]
 
 
 @contextmanager
@@ -322,15 +334,22 @@ def fitness_of(
     config: GameConfig,
     seed: int,
     fitness: str = "stones",
+    itself: Mapping[str, float] | None = None,
 ) -> float:
     """How well the agent with the parameters does against the opponents, on
     `deals` deals drawn from the seed: the stones it wins per hand, or the share
-    of matches it wins.
+    of matches it wins. The opponent "self" is the agent with the parameters
+    `itself`.
     """
     candidate = Team("candidate", PARAMETRISED[agent](params))
     tournament = play_evaluation(
         candidate,
-        [Team(name, AGENTS[name]) for name in opponents],
+        [
+            Team(name, PARAMETRISED[agent](itself or {}))
+            if name == SELF
+            else Team(name, AGENTS[name])
+            for name in opponents
+        ],
         config,
         deals=deals,
         seed=seed,

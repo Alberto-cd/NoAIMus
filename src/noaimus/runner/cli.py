@@ -22,7 +22,7 @@ from noaimus.runner.report import report
 from noaimus.runner.results import load_tournament, save_tournament
 from noaimus.runner.runs import REFERENCE, EvaluationSettings, Trial
 from noaimus.runner.tournament import Team, play_tournament
-from noaimus.training import FITNESS, CmaSettings, TuningSettings, tune
+from noaimus.training import FITNESS, SELF, CmaSettings, TuningSettings, tune
 from noaimus.web import serve
 
 
@@ -115,10 +115,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     tuning.add_argument(
         "--opponents",
         nargs="+",
-        choices=AGENTS,
-        default=list(one.opponents),
+        choices=[*AGENTS, SELF],
         metavar="AGENT",
-        help="the agents to tune against (default: %(default)s)",
+        help=f"the agents to tune against, {SELF} for the agent as tuned so far "
+        f"(default: {' '.join(one.opponents)} for 1+1-es, {' '.join(cma.opponents)} "
+        "for cma-es)",
     )
     tuning.add_argument(
         "--fitness",
@@ -264,12 +265,13 @@ def tune_agent(
         parser.error(f"{args.log} already exists")
     shared = {
         "deals": args.deals,
-        "opponents": tuple(dict.fromkeys(args.opponents)),
         "checkpoint_every": args.checkpoint_every,
         "evaluate_every": args.evaluate_every,
     }
     if args.agent is not None:
         shared["agent"] = args.agent
+    if args.opponents is not None:
+        shared["opponents"] = tuple(dict.fromkeys(args.opponents))
     if args.fitness is not None:
         shared["fitness"] = args.fitness
     if args.step_size is not None:
