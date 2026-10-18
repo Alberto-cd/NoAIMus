@@ -6,7 +6,7 @@ The name is a pun on *"no hay mus"*, the call that ends the card-swapping and st
 
 NoAIMus is a simulation environment for the Spanish card game **mus**, built to pit different playing strategies against each other and measure which ones play best.
 
-> **Status: early development.** The rules engine, the agent interface and the rule-based baseline agents are implemented; a person can play against them from the terminal, and a tournament compares them with each other. There is no trained agent yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
+> **Status: early development.** The rules engine, the agent interface and the rule-based baseline agents are implemented; a person can play against them from the terminal or the browser, and a tournament compares them with each other. A dashboard in the browser follows training runs as they go and compares them, but the only training so far is a small tuning run of the hand-strength agent's thresholds. There is no trained agent yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
 
 ## What this project is
 
