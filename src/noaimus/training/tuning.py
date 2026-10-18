@@ -29,9 +29,11 @@ POOL = ("random-low", "hand-strength", "expert")
 # of a (1+1) run, or the mean of a CMA-ES generation.
 SELF = "self"
 
-# CMA-ES leaves out the random agent, whose wild bets teach the agent habits
-# that only pay against it, and plays itself instead.
-CMA_POOL = ("hand-strength", "expert", SELF)
+# CMA-ES also plays itself. Without the random agent it learns to read every
+# bet as a weak signal, which a player who bets at random punishes; as the
+# only player in the pool who bluffs wildly, it teaches the agent to read
+# every órdago as a bluff. With a quarter of the weight it does neither.
+CMA_POOL = ("hand-strength", "expert", SELF, "random-low")
 
 # What a set of parameters is scored by: the stones won per hand, which varies
 # less, or the share of matches won, which is what counts. They part ways for an
