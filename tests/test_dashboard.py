@@ -12,6 +12,7 @@ from noaimus.runner import (
     EvaluationSettings,
     RunLog,
     Team,
+    evaluation_game,
     head_to_head,
     load_run,
     play_tournament,
@@ -277,3 +278,50 @@ def test_a_run_view_is_worked_out_again_only_once_the_run_changes(
     with (runs / "tuning.jsonl").open("a", encoding="utf-8") as file:
         file.write('{"type": "stats", "step": 9, "seconds": 1.0, "values": {}}\n')
     assert library.run_view("tuning.jsonl") is not view
+
+
+def test_an_evaluation_offers_a_sample_of_its_games(runs: Path) -> None:
+    run = load_run(runs / "tuning.jsonl")
+    view = evaluation_view(run, "step 2")
+    games = view["games"]
+    # Every deal of a small evaluation, against both opponents, both ways round.
+    assert len(games) == 2 * 2 * 2
+    assert {g["opponent"] for g in games} == {"passive", "random"}
+    assert {g["swapped"] for g in games} == {False, True}
+    for game in games:
+        record = evaluation_game(
+            run, "step 2", game["opponent"], game["seed"], game["swapped"]
+        )
+        seats = 1 if game["swapped"] else 0
+        assert game["won"] == (record.winner == seats)
+
+
+def test_the_app_replays_a_game_of_an_evaluation(runs: Path) -> None:
+    app = App(runs)
+    game = evaluation_view(load_run(runs / "tuning.jsonl"), "step 1")["games"][0]
+    query = (
+        f"file=tuning.jsonl&checkpoint=step%201&opponent={game['opponent']}"
+        f"&seed={game['seed']}&swapped={int(game['swapped'])}"
+    )
+    status, told = get(app, f"/api/run/game?{query}")
+    assert status == 200
+    assert told["seed"] == game["seed"]
+    assert told["frames"][-1]["phase"] == "showdown"
+    assert "step 1" in told["seats"]
+    status, _ = get(app, f"/api/run/game?{query.replace('seed=', 'seed=1')}")
+    assert status == 404
+    assert get(app, f"/api/run/game?{query.replace('seed=', 'seed=x')}")[0] == 400
+
+
+def test_a_page_following_a_run_is_told_when_nothing_changed(runs: Path) -> None:
+    app = App(runs)
+    _, view = get(app, "/api/run?file=tuning.jsonl")
+    version = view["version"]
+    assert get(app, f"/api/run?file=tuning.jsonl&since={version}")[1] == {
+        "unchanged": True
+    }
+    with (runs / "tuning.jsonl").open("a", encoding="utf-8") as file:
+        file.write('{"type": "stats", "step": 9, "seconds": 1.0, "values": {}}\n')
+    _, fresh = get(app, f"/api/run?file=tuning.jsonl&since={version}")
+    assert fresh["version"] != version
+    assert fresh["steps"] == 9

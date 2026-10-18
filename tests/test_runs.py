@@ -7,6 +7,7 @@ from noaimus.engine import GameConfig, Kings
 from noaimus.runner import (
     EvaluationSettings,
     RunLog,
+    evaluation_game,
     load_run,
     run_from_text,
     standings,
@@ -262,3 +263,49 @@ def test_the_tune_command_logs_a_run(
     # An existing log is left as it is.
     with pytest.raises(SystemExit):
         main(arguments)
+
+
+def test_a_game_of_an_evaluation_is_played_again_as_it_was(tmp_path: Path) -> None:
+    settings = EvaluationSettings(opponents=("random", "expert"), deals=2, best_of=3)
+    path = tmp_path / "run.jsonl"
+    with RunLog(
+        path,
+        method="test",
+        config=GameConfig(target=30),
+        seed=0,
+        settings={},
+        evaluation=settings,
+    ) as run:
+        run.evaluate(run.checkpoint(0, "hand-strength", {"bet": 0.8}))
+    read = load_run(path)
+    for pairing in read.evaluations[0].tournament.pairings:
+        for match in pairing.matches:
+            for game in match.games:
+                record = evaluation_game(
+                    read, "step 0", pairing.teams[1], game.seed, match.swapped
+                )
+                # The record is by seat; the result in the order of the pairing.
+                winner = 1 - record.winner if match.swapped else record.winner
+                scores = record.scores[::-1] if match.swapped else record.scores
+                assert (winner, scores) == (game.winner, game.scores)
+                assert record.config.target == 30
+                first = 1 if match.swapped else 0
+                assert record.agents[first] == record.agents[first + 2] == "step 0"
+                assert record.agents[1 - first] == pairing.teams[1]
+
+
+def test_only_a_game_the_evaluation_played_is_played_again(tmp_path: Path) -> None:
+    path = tmp_path / "run.jsonl"
+    with log(path) as run:
+        run.evaluate(run.checkpoint(0, "hand-strength", {}))
+        run.checkpoint(1, "hand-strength", {})
+    read = load_run(path)
+    game = read.evaluations[0].tournament.pairings[0].matches[0].games[0]
+    evaluation_game(read, "step 0", "passive", game.seed, False)
+    for checkpoint, opponent, seed, swapped in (
+        ("step 1", "passive", game.seed, False),  # not evaluated
+        ("step 0", "expert", game.seed, False),  # not an opponent
+        ("step 0", "passive", game.seed + 1, False),  # not a seed it played
+    ):
+        with pytest.raises(LookupError):
+            evaluation_game(read, checkpoint, opponent, seed, swapped)
