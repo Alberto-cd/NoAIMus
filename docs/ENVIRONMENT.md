@@ -155,7 +155,11 @@ A run log shows the run's settings and progress, how it improved, and the evalua
 | Opponent pool | Which agents and checkpoints were in the pool, and when | Self-play |
 | How it plays over training | How often it cuts the mus, accepts and bluffs, and how often it bets, raises and goes órdago in each lance | Every run that evaluates its checkpoints |
 
-Every chart has its values in a table under it. Clicking a point of a chart opens the evaluation of its checkpoint. The opponents of an evaluation only play the checkpoint, so an evaluation is shown from the checkpoint's side: its win rate and stones against all the opponents and against each, its lances and its way of playing, but no ranking. The address names the file shown, as `#dashboard/<file>`, so a view can be bookmarked.
+Every chart has its values in a table under it. Clicking a point of a chart opens the evaluation of its checkpoint.
+
+- **Following a run.** While a run's log has no `end` record, the page checks it every few seconds and draws it again when it has changed, keeping the place on the page, the tables left open and the checkpoint chosen. Unless one was chosen, the latest evaluation is shown. A run that dies without logging how it ended looks the same as one still going, so the page says when the log last changed.
+- **Comparing runs.** Other runs, or the same run with other seeds, can be drawn on the same charts as the one shown: their win rate and stones per hand against all the reference opponents or against one of them, and the training statistics they all log. A run keeps its colour while others are added or removed. Curves are only comparable between runs evaluated with the same settings and rules, and the page warns when they were not.
+- **Replaying games.** An evaluation lists the games of its first deals against each opponent, both ways round. Any of them is played again from its seed, which gives the very game of the evaluation, and opens in Replay with every hand face up. Only a game the evaluation played can be asked for. The opponents of an evaluation only play the checkpoint, so an evaluation is shown from the checkpoint's side: its win rate and stones against all the opponents and against each, its lances and its way of playing, but no ranking. The address names the file shown and the runs compared with it, as `#dashboard/<file>?compare=<run>,<run>`, so a view can be bookmarked.
 
 The app uses the standard library only: `http.server` on the Python side, and plain HTML, CSS and JavaScript with no build step on the page.
 
