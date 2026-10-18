@@ -13,9 +13,11 @@ from typing import Any
 from noaimus.engine import Lance
 from noaimus.runner.log import encode_config
 from noaimus.runner.metrics import (
+    Behaviour,
     Estimate,
     Standing,
     head_to_head,
+    pooled_ratings,
     ratings,
     standings,
 )
@@ -48,6 +50,7 @@ class Library:
         self.root = root
         self._kinds: dict[Path, tuple[_Stamp, str | None]] = {}
         self._runs: dict[Path, tuple[_Stamp, Run]] = {}
+        self._views: dict[Path, tuple[_Stamp, dict[str, Any]]] = {}
 
     def files(self) -> list[dict[str, Any]]:
         """Every run log and tournament, the most recently changed first."""
@@ -88,6 +91,18 @@ class Library:
         self._runs[path] = (stamp, run)
         return run
 
+    def run_view(self, name: str) -> dict[str, Any]:
+        """The run's `run_view`, which is worked out again only once it changes."""
+        path = self._path(name, "run")
+        run = self.run(name)
+        stamp = self._runs[path][0]
+        cached = self._views.get(path)
+        if cached is not None and cached[0] == stamp:
+            return cached[1]
+        view = run_view(run)
+        self._views[path] = (stamp, view)
+        return view
+
     def tournament(self, name: str) -> Tournament:
         path = self._path(name, "tournament")
         try:
@@ -123,7 +138,11 @@ class Library:
 
 
 def run_view(run: Run) -> dict[str, Any]:
-    """The run's settings, how far it has got, and its checkpoints."""
+    """The run's settings, how far it has got, and how it improved.
+
+    Every series is given by step and by the seconds spent training, so the
+    page can draw it against either.
+    """
     return {
         "kind": "run",
         "name": run.name,
@@ -138,7 +157,6 @@ def run_view(run: Run) -> dict[str, Any]:
         "started": run.started,
         "status": run.status,
         "seconds": run.seconds,
-        "trials": len(run.trials),
         # The last step the run has logged anything about.
         "steps": max(
             [s.step for s in run.stats]
@@ -160,7 +178,97 @@ def run_view(run: Run) -> dict[str, Any]:
             {"checkpoint": e.checkpoint, "step": e.step, "seconds": e.seconds}
             for e in run.evaluations
         ],
+        "curves": [
+            _curve(e.checkpoint, e.tournament) | _at(e) for e in run.evaluations
+        ],
+        "trials": [
+            {**_at(t), "fitness": t.fitness, "accepted": t.accepted, "params": t.params}
+            for t in run.trials
+        ],
+        "best": _best(run),
+        "stats": _stats(run),
+        "ratings": _league_ratings(run),
+        "pools": [{**_at(pool), "members": list(pool.members)} for pool in run.pools],
     }
+
+
+def _at(record: Any) -> dict[str, Any]:
+    """When a record was logged: its step and the seconds of training before it."""
+    return {"step": record.step, "seconds": record.seconds}
+
+
+def _curve(checkpoint: str, tournament: Tournament) -> dict[str, Any]:
+    """A point of the training curves: how a checkpoint did in its evaluation."""
+    overall = standings(tournament)[checkpoint]
+    pairs = head_to_head(tournament)
+    return {
+        "checkpoint": checkpoint,
+        "overall": {"win_rate": _estimate(overall.win_rate), "stones": overall.stones},
+        "opponents": {
+            name: {
+                "win_rate": _estimate(pairs[checkpoint, name].win_rate),
+                "stones": pairs[checkpoint, name].stones,
+            }
+            for name in tournament.teams
+            if name != checkpoint
+        },
+        "behaviour": _behaviour(overall.behaviour),
+    }
+
+
+def _best(run: Run) -> list[dict[str, Any]]:
+    """The best parameters a tuning run has found, after each of its trials.
+
+    Before the first trial they are those of the run's first checkpoint.
+    """
+    if not run.trials:
+        return []
+    best: list[dict[str, Any]] = []
+    current = None
+    if run.checkpoints and run.checkpoints[0].step < run.trials[0].step:
+        first = run.checkpoints[0]
+        current = dict(first.params)
+        best.append({**_at(first), "params": current})
+    for trial in run.trials:
+        if trial.accepted:
+            current = dict(trial.params)
+        if current is not None:
+            best.append({**_at(trial), "params": current})
+    return best
+
+
+def _stats(run: Run) -> dict[str, list[dict[str, Any]]]:
+    """Each training statistic, by name, in the order the run logged them."""
+    series: dict[str, list[dict[str, Any]]] = {}
+    for stats in run.stats:
+        for name, value in stats.values.items():
+            series.setdefault(name, []).append({**_at(stats), "value": value})
+    return series
+
+
+def _league_ratings(run: Run) -> list[dict[str, Any]]:
+    """The rating of every checkpoint a self-play run has played in its leagues.
+
+    The ratings are fitted to all the leagues together, so they are on one
+    scale, averaging 1500 over the checkpoints.
+    """
+    if not run.leagues:
+        return []
+    rated = pooled_ratings([league.tournament for league in run.leagues])
+    when = {c.id: c for c in run.checkpoints}
+    return sorted(
+        (
+            {
+                "checkpoint": name,
+                "step": when[name].step,
+                "seconds": when[name].seconds,
+                "rating": _estimate(rating),
+            }
+            for name, rating in rated.items()
+            if name in when
+        ),
+        key=lambda point: point["step"],
+    )
 
 
 def evaluation_view(run: Run, checkpoint: str) -> dict[str, Any]:
@@ -238,7 +346,18 @@ def _standing(standing: Standing) -> dict[str, Any]:
         "matches": standing.matches,
         "games": standing.games,
         "lances": {lance.value: standing.lances[lance] for lance in Lance},
-        "behaviour": asdict(standing.behaviour),
+        "behaviour": _behaviour(standing.behaviour),
+    }
+
+
+def _behaviour(behaviour: Behaviour) -> dict[str, Any]:
+    return {
+        **asdict(behaviour),
+        # Cutting the mus is not saying mus, when asked.
+        "cuts": None if behaviour.mus is None else 1 - behaviour.mus,
+        "lances": {
+            lance.value: asdict(rates) for lance, rates in behaviour.lances.items()
+        },
     }
 
 

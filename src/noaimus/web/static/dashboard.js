@@ -11,6 +11,7 @@ const dash = {
   run: null, // the run shown, if the file is a run log
   checkpoint: null, // the checkpoint whose evaluation is shown
   tournament: null, // the tournament shown: a saved one, or an evaluation
+  axis: "step", // what the training charts are drawn against: "step" or "seconds"
 };
 
 const LANCE_NAMES = { grande: "Grande", chica: "Chica", pares: "Pares", juego: "Juego", punto: "Punto" };
@@ -365,7 +366,7 @@ function runHtml(run) {
     ["Rules", rules(run.config)],
     ["Seed", run.seed],
     ["Steps", run.steps],
-    ["Trials", run.trials],
+    ...(run.trials.length ? [["Trials", run.trials.length]] : []),
     ["Checkpoints", run.checkpoints.length],
     ["Training time", duration(run.seconds ?? run.checkpoints.at(-1)?.seconds)],
     ["Started", when(run.started)],
@@ -390,14 +391,230 @@ function runHtml(run) {
       <p class="note">Evaluated against ${esc(ev.opponents.join(", "))} on ${ev.deals} deals from seed ${ev.seed}${ev.best_of > 1 ? `, best of ${ev.best_of}` : ""}.</p>
     </details>
   </section>
-  <div class="pickbar">${picker}</div>
+  ${trainingHtml(run)}
+  <div class="pickbar" id="dash-picker">${picker}</div>
   <div id="dash-evaluation"></div>`;
+}
+
+// The training charts of a run
+
+const AXES = {
+  step: { label: "Step", format: (v) => String(Math.round(v)) },
+  seconds: { label: "Training time", format: shortDuration },
+};
+
+function shortDuration(seconds) {
+  if (seconds < 60) return `${Number(seconds.toFixed(1))} s`;
+  if (seconds < 3600) return `${Number((seconds / 60).toFixed(1))} min`;
+  return `${Number((seconds / 3600).toFixed(1))} h`;
+}
+
+function xOf(record) {
+  return record[dash.axis];
+}
+
+// Only an evaluated checkpoint can be opened from a chart.
+function openable(id) {
+  return dash.run.evaluations.some((e) => e.checkpoint === id) ? id : undefined;
+}
+
+function chartCard(title, note, chart, wide = false) {
+  return `<section class="dcard${wide ? " wide" : ""}">
+    <h2>${title}</h2>
+    ${note ? `<p class="note">${note}</p>` : ""}
+    ${chart}
+  </section>`;
+}
+
+function trainingHtml(run) {
+  const axis = Object.entries(AXES).map(([key, { label }]) =>
+    `<button type="button" data-axis="${key}" aria-pressed="${dash.axis === key}">${label}</button>`).join("");
+  const sections = [curvesHtml(run), tuningHtml(run), statsHtml(run), selfPlayHtml(run), playOverTrainingHtml(run)];
+  return `<div class="filters"><span class="muted">Draw against</span><div class="toggle" role="group">${axis}</div></div>
+    ${sections.join("")}`;
+}
+
+function curvesHtml(run) {
+  if (!run.curves.length) {
+    return chartCard("Against the reference opponents", "No checkpoint has been evaluated yet.", "");
+  }
+  const x = AXES[dash.axis];
+  const opponents = run.evaluation.opponents;
+  const click = (at) => guarded(() => selectCheckpoint(at));
+  const series = (measure) => [
+    {
+      name: "All opponents",
+      colour: "var(--text)",
+      band: measure === "win_rate",
+      dot: true,
+      points: run.curves.map((c) => point(c, c.overall, measure)),
+    },
+    ...opponents.map((name, i) => ({
+      name,
+      colour: category(i),
+      points: run.curves.filter((c) => c.opponents[name]).map((c) => point(c, c.opponents[name], measure)),
+    })),
+  ];
+  const point = (curve, standing, measure) => measure === "win_rate"
+    ? { x: xOf(curve), y: standing.win_rate.value, low: standing.win_rate.low, high: standing.win_rate.high, at: openable(curve.checkpoint) }
+    : { x: xOf(curve), y: standing.stones, at: openable(curve.checkpoint) };
+  const rate = lineChart({
+    series: series("win_rate"),
+    x, y: { format: (v) => pct(v, 0), domain: [0, 1], reference: 0.5 },
+    click,
+  });
+  const stones = lineChart({
+    series: series("stones"),
+    x, y: { format: (v) => signed(v, 1), reference: 0 },
+    click,
+  });
+  return `<div class="dash-grid">
+    ${chartCard("Win rate", "The share of matches each checkpoint won in its evaluation, with the 95% interval against all the opponents together. Click a point to open that evaluation.", rate)}
+    ${chartCard("Stones per hand", "Won minus lost, against all the opponents and against each.", stones)}
+  </div>`;
+}
+
+function tuningHtml(run) {
+  if (!run.trials.length) return "";
+  const x = AXES[dash.axis];
+  const fitness = lineChart({
+    series: [
+      { name: "Kept", colour: category(0), line: false, dot: true, points: run.trials.filter((t) => t.accepted).map((t) => ({ x: xOf(t), y: t.fitness })) },
+      { name: "Not kept", colour: "var(--viz-axis)", line: false, dot: true, faint: true, points: run.trials.filter((t) => !t.accepted).map((t) => ({ x: xOf(t), y: t.fitness })) },
+    ],
+    x, y: { format: (v) => signed(v, 2), reference: 0 },
+    size: "wide",
+  });
+  const names = Object.keys(run.best[0]?.params || run.trials[0].params);
+  const params = names.map((name) => chartCard(
+    esc(name.replace(/_$/, "").replaceAll("_", " ")),
+    "",
+    lineChart({
+      series: [
+        { name: "Tried", colour: "var(--viz-axis)", line: false, dot: true, faint: true, points: run.trials.map((t) => ({ x: xOf(t), y: t.params[name] })) },
+        { name: "Best so far", colour: category(0), points: run.best.map((b) => ({ x: xOf(b), y: b.params[name] })) },
+      ],
+      x, y: { format: (v) => v.toFixed(2), domain: [0, 1] },
+      size: "small",
+    }),
+  )).join("");
+  return `${chartCard("Fitness of each trial", "The stones per hand each set of parameters won against the tuning opponents. A set is kept when it beats the best so far on the same deals; each trial is played on deals of its own.", fitness, true)}
+    <h3 class="group">How each parameter moves</h3>
+    <div class="dash-grid small">${params}</div>`;
+}
+
+function statsHtml(run) {
+  // Statistics already drawn with the trials are not drawn again.
+  const names = Object.keys(run.stats).filter((name) => !(run.trials.length && name === "best fitness"));
+  if (!names.length) return "";
+  const x = AXES[dash.axis];
+  const charts = names.map((name) => chartCard(esc(name), "", lineChart({
+    series: [{ name, colour: category(0), points: run.stats[name].map((p) => ({ x: xOf(p), y: p.value })) }],
+    x, y: { format: (v) => Number(v.toPrecision(3)).toString() },
+    size: "small",
+  }))).join("");
+  return `<h3 class="group">Training statistics</h3><div class="dash-grid small">${charts}</div>`;
+}
+
+function selfPlayHtml(run) {
+  if (!run.ratings.length && !run.pools.length) return "";
+  const x = AXES[dash.axis];
+  const rating = run.ratings.length ? chartCard(
+    "Rating of each checkpoint",
+    "Fitted to every game the checkpoints played against each other, on the Elo scale averaging 1500, with the 95% interval.",
+    lineChart({
+      series: [{
+        name: "Rating", colour: category(0), band: true, dot: true,
+        points: run.ratings.map((r) => ({ x: xOf(r), y: r.rating.value, low: r.rating.low, high: r.rating.high, at: openable(r.checkpoint) })),
+      }],
+      x, y: { format: (v) => v.toFixed(0) },
+      click: (at) => guarded(() => selectCheckpoint(at)),
+    }),
+  ) : "";
+  const pool = run.pools.length ? chartCard("Opponent pool", "Which agents and checkpoints the run trained against, from each change of the pool on.", poolHtml(run)) : "";
+  return `<div class="dash-grid">${rating}${pool}</div>`;
+}
+
+// The pool as a timeline: a row per member, a bar while it is in the pool.
+function poolHtml(run) {
+  const members = [...new Set(run.pools.flatMap((p) => p.members))];
+  const end = Math.max(xOf({ step: run.steps, seconds: run.seconds ?? 0 }), ...run.pools.map(xOf));
+  const start = Math.min(...run.pools.map(xOf));
+  const width = 560, left = 120, right = 14, row = 22, top = 4;
+  const height = top + members.length * row + 22;
+  const x = scale([start, end === start ? start + 1 : end], [left, width - right]);
+  const format = AXES[dash.axis].format;
+  // Each member's unbroken stays in the pool, as [from, until].
+  const stays = members.map((member) => {
+    const spans = [];
+    run.pools.forEach((pool, i) => {
+      const until = i + 1 < run.pools.length ? xOf(run.pools[i + 1]) : end;
+      if (!pool.members.includes(member)) return;
+      const last = spans[spans.length - 1];
+      if (last && last[1] === xOf(pool)) last[1] = until;
+      else spans.push([xOf(pool), until]);
+    });
+    return spans;
+  });
+  // The row says who a bar is, so every bar takes the same colour.
+  const bars = stays.flatMap((spans, j) => spans.map(([from, until]) =>
+    `<rect class="span" x="${x(from)}" y="${top + j * row + 5}" width="${Math.max(4, x(until) - x(from))}" height="12" rx="3"
+      ${tipAttrs(`${format(from)} to ${format(until)}`, members[j])}/>`)).join("");
+  const labels = members.map((m, j) =>
+    `<text class="tick" x="${left - 8}" y="${top + j * row + 15}" text-anchor="end">${esc(m)}</text>`).join("");
+  const axis = ticks(start, end, 5).filter((v) => v >= start && v <= end).map((v) =>
+    `<text class="tick" x="${x(v)}" y="${height - 6}" text-anchor="middle">${esc(format(v))}</text>`).join("");
+  const table = `<details class="chart-table"><summary>Table</summary><div class="scroll"><table class="plain">
+    <thead><tr><th class="num">${AXES[dash.axis].label}</th><th>Members</th></tr></thead>
+    <tbody>${run.pools.map((p) => `<tr><td class="num">${esc(format(xOf(p)))}</td><td>${esc(p.members.join(", "))}</td></tr>`).join("")}</tbody>
+  </table></div></details>`;
+  return `<svg class="timeline" viewBox="0 0 ${width} ${height}" role="img" aria-label="Opponent pool over training">${labels}${bars}${axis}</svg>${table}`;
+}
+
+function playOverTrainingHtml(run) {
+  if (!run.curves.length) return "";
+  const x = AXES[dash.axis];
+  const lances = Object.keys(run.curves[0].behaviour.lances);
+  const at = (c) => openable(c.checkpoint);
+  const click = (id) => guarded(() => selectCheckpoint(id));
+  const overall = (key, name) => ({
+    name, colour: "var(--text)", dot: true,
+    points: run.curves.filter((c) => c.behaviour[key] !== null).map((c) => ({ x: xOf(c), y: c.behaviour[key], at: at(c) })),
+  });
+  const byLance = (key) => lances.map((lance, i) => ({
+    name: LANCE_NAMES[lance] || lance,
+    colour: category(i),
+    points: run.curves.filter((c) => c.behaviour.lances[lance]?.[key] != null)
+      .map((c) => ({ x: xOf(c), y: c.behaviour.lances[lance][key], at: at(c) })),
+  }));
+  const chart = (series) => lineChart({ series, x, y: { format: (v) => pct(v, 0), domain: [0, 1] }, click, size: "small" });
+  const charts = [
+    ["Cuts the mus", "Of the times it was asked for mus, how often it said no.", [overall("cuts", "Cuts the mus")]],
+    ["Bets", "Of its turns to speak in each lance, how often it bet or raised.", [overall("bets", "All lances"), ...byLance("bets")]],
+    ["Raises", "Of the bets it had to answer in each lance, how often it raised.", [overall("raises", "All lances"), ...byLance("raises")]],
+    ["Órdagos", "Of its turns to speak in each lance, how often it went órdago.", [overall("ordagos", "All lances"), ...byLance("ordagos")]],
+    ["Accepts", "Of the bets it had to answer, how often it accepted or raised.", [overall("accepts", "Accepts")]],
+    ["Bluffs", "Of its bets, how many it made with a hand that would lose to most others.", [overall("bluffs", "Bluffs")]],
+  ];
+  return `<h3 class="group">How it plays over training</h3>
+    <p class="note">From each evaluation, against all the reference opponents together, so changes in style show next to changes in strength.</p>
+    <div class="dash-grid small">${charts.map(([title, note, series]) => chartCard(title, note, chart(series))).join("")}</div>`;
+}
+
+async function selectCheckpoint(checkpoint) {
+  dash.checkpoint = checkpoint;
+  dash.tournament = await evaluationOf(checkpoint);
+  const select = $("#dash-checkpoint");
+  if (select) select.value = checkpoint;
+  $("#dash-evaluation").innerHTML = evaluationHtml(dash.tournament);
+  $("#dash-picker").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // Drawing and loading
 
 function renderDashboard() {
   hideTip();
+  CHARTS.clear();
   const root = $("#dashboard");
   if (dash.run) {
     root.innerHTML = runHtml(dash.run);
@@ -495,7 +712,16 @@ function setupDashboard() {
   });
 
   const root = $("#dashboard");
+  setupCharts(root);
+  root.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-axis]");
+    if (!button) return;
+    dash.axis = button.dataset.axis;
+    renderDashboard();
+  });
   root.addEventListener("pointermove", (event) => {
+    // A chart's readout is the chart layer's.
+    if (event.target.closest("svg.plot")) return;
     const target = event.target.closest("[data-tip-value]");
     if (target) showTip(target, event.clientX, event.clientY);
     else hideTip();
@@ -507,7 +733,9 @@ function setupDashboard() {
     const box = target.getBoundingClientRect();
     showTip(target, box.left + box.width / 2, box.bottom);
   });
-  root.addEventListener("focusout", hideTip);
+  root.addEventListener("focusout", (event) => {
+    if (!event.target.closest("svg.plot")) hideTip();
+  });
   // The heatmap's colours are read from the theme, so a change of theme redraws it.
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     if (document.body.dataset.mode === "dashboard") renderDashboard();

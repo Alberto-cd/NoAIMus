@@ -53,7 +53,6 @@ from noaimus.web.dashboard import (
     FileError,
     Library,
     evaluation_view,
-    run_view,
     tournament_view,
 )
 from noaimus.web.table import Table
@@ -63,6 +62,7 @@ _MAX_GAMES = 32
 
 _STATIC = {
     "app.js": "text/javascript",
+    "charts.js": "text/javascript",
     "dashboard.js": "text/javascript",
     "style.css": "text/css",
 }
@@ -202,7 +202,7 @@ class App:
             return {"root": root, "files": library.files()}
         name = _query(query, "file")
         if path == "/api/run":
-            return run_view(library.run(name))
+            return library.run_view(name)
         if path == "/api/run/evaluation":
             return evaluation_view(library.run(name), _query(query, "checkpoint"))
         if path == "/api/tournament":

@@ -6,8 +6,11 @@ from typing import Any
 import pytest
 
 from noaimus.agents import AGENTS
+from noaimus.engine import GameConfig, Lance
 from noaimus.runner import (
+    Checkpoint,
     EvaluationSettings,
+    RunLog,
     Team,
     head_to_head,
     load_run,
@@ -191,3 +194,86 @@ def test_a_tournament_sent_by_the_page_is_shown() -> None:
     assert json.loads(body) == json.loads(json.dumps(tournament_view(tournament)))
     status, _, body = app.handle("POST", "/api/tournament", b'{"seed": 1}')
     assert status == 400
+
+
+def self_play(path: Path) -> None:
+    """A made-up self-play run, as a neural agent's training would log it."""
+    with RunLog(
+        path,
+        method="self-play",
+        config=GameConfig(),
+        seed=0,
+        settings={},
+        evaluation=EVALUATION,
+    ) as log:
+        earlier: list[Checkpoint] = []
+        for step in (0, 10, 20):
+            log.stats(step, {"loss": 1.0 / (step + 1), "policy entropy": 1.5})
+            checkpoint = log.checkpoint(
+                step, "hand-strength", {"bet": 0.9 - step / 100}
+            )
+            if earlier:
+                log.league(checkpoint, earlier)
+            earlier.append(checkpoint)
+            log.pool(step, ["random-low", *(c.id for c in earlier)])
+            log.evaluate(checkpoint)
+
+
+def test_a_run_view_has_a_point_of_the_curves_per_evaluation(runs: Path) -> None:
+    run = load_run(runs / "tuning.jsonl")
+    view = run_view(run)
+    assert [c["step"] for c in view["curves"]] == [0, 1, 2]
+    for curve, evaluation in zip(view["curves"], run.evaluations, strict=True):
+        tournament = evaluation.tournament
+        overall = standings(tournament)[evaluation.checkpoint]
+        assert curve["overall"]["stones"] == overall.stones
+        assert set(curve["opponents"]) == {"passive", "random"}
+        assert overall.behaviour.mus is not None
+        assert curve["behaviour"]["cuts"] == pytest.approx(1 - overall.behaviour.mus)
+        assert set(curve["behaviour"]["lances"]) <= {lance.value for lance in Lance}
+        assert curve["seconds"] == evaluation.seconds
+
+
+def test_a_run_view_follows_the_best_parameters_of_a_tuning_run(runs: Path) -> None:
+    run = load_run(runs / "tuning.jsonl")
+    view = run_view(run)
+    assert [t["step"] for t in view["trials"]] == [1, 2]
+    # From the untuned agent, then after every trial.
+    assert [b["step"] for b in view["best"]] == [0, 1, 2]
+    assert view["best"][0]["params"] == run.checkpoints[0].params
+    assert view["best"][-1]["params"] == run.checkpoints[-1].params
+    assert set(view["stats"]) == {"best fitness"}
+
+
+def test_a_run_view_shows_the_statistics_and_ratings_of_self_play(
+    tmp_path: Path,
+) -> None:
+    self_play(tmp_path / "self-play.jsonl")
+    view = run_view(load_run(tmp_path / "self-play.jsonl"))
+    assert set(view["stats"]) == {"loss", "policy entropy"}
+    assert [p["value"] for p in view["stats"]["loss"]] == [1.0, 1 / 11, 1 / 21]
+    assert [r["checkpoint"] for r in view["ratings"]] == [
+        "step 0",
+        "step 10",
+        "step 20",
+    ]
+    assert sum(r["rating"]["value"] for r in view["ratings"]) / 3 == pytest.approx(1500)
+    assert [p["members"] for p in view["pools"]][-1] == [
+        "random-low",
+        "step 0",
+        "step 10",
+        "step 20",
+    ]
+    assert view["trials"] == view["best"] == []
+    json.dumps(view)
+
+
+def test_a_run_view_is_worked_out_again_only_once_the_run_changes(
+    runs: Path,
+) -> None:
+    library = Library(runs)
+    view = library.run_view("tuning.jsonl")
+    assert library.run_view("tuning.jsonl") is view
+    with (runs / "tuning.jsonl").open("a", encoding="utf-8") as file:
+        file.write('{"type": "stats", "step": 9, "seconds": 1.0, "values": {}}\n')
+    assert library.run_view("tuning.jsonl") is not view
