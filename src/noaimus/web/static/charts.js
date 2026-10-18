@@ -86,7 +86,7 @@ function lineChart(spec) {
   const grid = ticks(...yDomain).map((v) => `
     <line class="grid" x1="${VIEW.left}" x2="${VIEW.width - VIEW.right}" y1="${y(v)}" y2="${y(v)}"/>
     <text class="tick" x="${VIEW.left - 6}" y="${y(v) + 4}" text-anchor="end">${esc(spec.y.format(v))}</text>`).join("");
-  const xTicks = ticks(...xDomain, 5).filter((v) => v >= xDomain[0] && v <= xDomain[1]).map((v) =>
+  const xTicks = ticks(...xDomain, 5, spec.x.whole).filter((v) => v >= xDomain[0] && v <= xDomain[1]).map((v) =>
     `<text class="tick" x="${x(v)}" y="${VIEW.height - 8}" text-anchor="middle">${esc(spec.x.format(v))}</text>`).join("");
   const reference = spec.y.reference === undefined ? ""
     : `<line class="ref" x1="${VIEW.left}" x2="${VIEW.width - VIEW.right}" y1="${y(spec.y.reference)}" y2="${y(spec.y.reference)}"/>`;
