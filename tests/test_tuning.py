@@ -159,3 +159,29 @@ def test_fitness_is_the_stones_per_hand_or_the_share_of_matches_won() -> None:
     assert fitness("stones") != fitness("wins")
     with pytest.raises(ValueError):
         CmaSettings(fitness="luck")
+
+
+def test_cma_es_tunes_against_itself_and_not_the_random_agent() -> None:
+    assert CmaSettings().opponents == ("hand-strength", "expert", "self")
+
+
+def test_the_opponent_self_is_the_agent_as_tuned_so_far() -> None:
+    def fitness(itself: dict[str, float], measure: str = "stones") -> float:
+        return fitness_of(
+            "expert", {}, ("self",), 5, GameConfig(), 3, measure, itself=itself
+        )
+
+    # Against an exact copy of itself, on duplicate deals, it breaks even.
+    assert fitness({}, "wins") == pytest.approx(0.5)
+    assert fitness({}) == pytest.approx(0.0)
+    assert fitness({"bet": 1.0, "steal": 1.0}) != pytest.approx(0.0)
+
+
+def test_a_run_can_tune_against_itself(tmp_path: Path) -> None:
+    for settings in (
+        CmaSettings(generations=2, population=3, deals=1),
+        TuningSettings(agent="expert", trials=2, deals=1, opponents=("self",)),
+    ):
+        path = tmp_path / f"{type(settings).__name__}.jsonl"
+        tune(path, settings, seed=0, evaluation=QUICK)
+        assert "self" in load_run(path).settings["opponents"]
