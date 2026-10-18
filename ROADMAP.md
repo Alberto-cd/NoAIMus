@@ -10,7 +10,7 @@ Each release is cut from `develop` through a `release/<version>` branch and tagg
 | --- | --- | --- | --- |
 | 0.1.0 | 0 to 3 | Rules engine, baseline agents, terminal and browser play, replays, and the tournament harness | Released |
 | 0.2.0 | 4 | Training and evaluation dashboard | Released |
-| 0.3.0 | 5 | Tuned heuristic agent | Not started |
+| 0.3.0 | 5 | Tuned heuristic agent | Released |
 | 0.4.0 | 6 | Search and game-theoretic agents | Not started |
 | 0.5.0 | 7 | Reinforcement learning agents | Not started |
 | 0.6.0 | 8 | Explanations in the browser app | Not started |
