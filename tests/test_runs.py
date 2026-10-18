@@ -108,7 +108,7 @@ def test_a_run_log_is_never_written_over(tmp_path: Path) -> None:
 def test_a_checkpoint_needs_an_agent_that_can_be_built_again(tmp_path: Path) -> None:
     with log(tmp_path / "run.jsonl") as run:
         with pytest.raises(ValueError):
-            run.checkpoint(0, "expert", {})
+            run.checkpoint(0, "passive", {})
         run.checkpoint(0, "hand-strength", {})
         with pytest.raises(ValueError):
             run.checkpoint(0, "hand-strength", {})
