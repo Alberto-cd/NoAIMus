@@ -1,6 +1,6 @@
 # Strategies
 
-This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the rule-based baselines, the evaluation, tuning and one tuned agent are implemented.
+This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is partly a plan: the rule-based baselines, the evaluation, tuning, one tuned agent and the determinised Monte Carlo agents are implemented.
 
 A strategy is anything that, given what a player can see and the legal actions, picks an action. See [ENVIRONMENT.md](ENVIRONMENT.md) for what an agent observes and can do.
 
@@ -57,6 +57,39 @@ Methods that reason about what the opponents might hold instead of only learning
 | Information-set MCTS | Tree search over information sets rather than fully known states | Handles hidden information more soundly; expensive per decision |
 
 The full game is too large to solve directly, mostly because the score is part of the state. Practical options are to solve single hands at a fixed score, or to abstract the game (group similar hands, restrict raise sizes).
+
+Search runs on the [Rust core](ENVIRONMENT.md#engine-performance), which plays the same games as the Python engine, and holds a copy of the expert that makes the same decisions as `ExpertAgent` from the same parameters and seed, for playouts.
+
+### Determinised Monte Carlo
+
+`determinised` and `determinised-game` decide by trying each action in many deals of the cards they cannot see:
+
+1. **Deal a world.** The cards the agent has not seen are dealt at random to the other hands, the stock and the discard pile, as many to each as the moves of the hand leave there. A world respects the pares and juego the others declared, and is played up to the agent's turn again, so it matches the real game in everything the agent can see.
+2. **Read the others' moves.** Each world is weighed by how likely the others' moves in the current round were, had they held the hands dealt to them and played as the expert: who asked for mus and who cut it, and every bet, call and pass. A move the expert would not make keeps a small probability, the *slip* (0.1). Ten worlds are dealt and weighed for every one played, and those played are drawn from them by weight.
+3. **Play every candidate out.** Each legal action is played in the same worlds, and then all four seats play as the tuned expert: to the end of the hand for `determinised`, scored in stones won less stones lost, and to the end of the game for `determinised-game`, scored by whether it is won. Only bets of 2 and 5 stones are tried, besides órdago.
+4. **Leave the expert only when sure.** The agent plays what the tuned expert would, unless the action that did best beats it by more than two standard errors, deal by deal.
+
+Each decision plays 100 worlds. Each step was needed. Against `tuned-expert`, on 200 deals from seed 6001 (400 games), `determinised` won:
+
+| Version | Win rate | 95% interval | What went wrong |
+| --- | --- | --- | --- |
+| Uniform deals, best average | 34.5% | 30.6% to 38.6% | It dealt the others random hands even after they bet, so it accepted 87% of bets and went órdago with 19% of its own |
+| Deals weighed by the others' moves | 43.0% | 38.8% to 47.3% | The best of noisy averages is most often the action whose outcomes vary most: it still went órdago with 18% of its bets |
+| Leaving the expert only when sure | 48.2% | 43.8% to 52.7% | Nothing yet: this is `determinised` |
+
+`determinised-game` uses the same steps with the other objective. Played together with `tuned-expert` on 200 deals from seed 7001, which none of the choices above looked at, 400 games between each two:
+
+| Team | Rating | 95% interval | Win rate | 95% interval | Stones per hand | ms per decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| determinised-game | 1582 | 1566 to 1597 | 67.0% | 63.9% to 70.0% | +2.38 | 98 |
+| determinised | 1471 | 1455 to 1486 | 44.0% | 40.8% to 47.2% | −1.35 | 28 |
+| tuned-expert | 1447 | 1432 to 1463 | 39.0% | 36.0% to 42.0% | −1.19 | 0.02 |
+
+Head to head, `determinised-game` beats `tuned-expert` in 75.5% of games (71.1% to 79.5%) and `determinised` in 58.5% (53.6% to 63.2%); `determinised` and `tuned-expert` are even, at 46.5% (41.7% to 51.4%).
+
+Playing for the game rather than the hand's stones is what makes the difference. The two agents see the same worlds and make the same kind of choice, but stones are a poor measure of an órdago, which is worth the game and scores no more than the stones the winners still needed, and of any bet near the end of a game, when a stone more or less can decide it. `determinised-game` accepts 42% of bets against `determinised`'s 62%, and goes órdago less, at 8% of its bets against 12%.
+
+Both share the limits of the method. They assume everyone, themselves included, plays as the tuned expert after this decision, so they cannot plan a bluff or see what their own moves give away, and they read the others' moves only through that same model: an opponent who plays otherwise is read wrongly. Each decision takes tens of milliseconds where the expert takes hundredths.
 
 ## Optimization
 

@@ -86,7 +86,7 @@ Shows how agents improve while they train and how they compare once evaluated, s
 ## 6. Game-theoretic and search
 
 - [x] The rules engine in Rust, playing the same games as the Python engine, with cheap copies and hidden cards that can be dealt again
-- [ ] Determinised Monte Carlo agent, looking ahead for stones this hand or, as an option, for the game
+- [x] Determinised Monte Carlo agent, looking ahead for stones this hand or, as an option, for the game
 - [ ] Information-set MCTS agent
 - [ ] CFR on an abstracted single hand, with its exploitability shown in the dashboard
 
