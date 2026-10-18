@@ -91,7 +91,7 @@ def test_the_page_and_its_files_are_served() -> None:
     app = App()
     status, kind, body = app.handle("GET", "/")
     assert status == 200 and kind.startswith("text/html")
-    for name in ("app.js", "dashboard.js", "style.css"):
+    for name in ("app.js", "charts.js", "dashboard.js", "style.css"):
         assert f"/static/{name}".encode() in body
         assert app.handle("GET", f"/static/{name}")[0] == 200
     assert app.handle("GET", "/static/../app.py")[0] == 404

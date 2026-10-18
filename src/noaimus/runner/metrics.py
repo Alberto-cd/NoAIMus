@@ -5,13 +5,13 @@ See "Metrics" in docs/STRATEGIES.md.
 
 import math
 import random
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, fields
 from statistics import fmean, variance
 from typing import NamedTuple
 
 from noaimus.engine import Lance
-from noaimus.runner.tournament import Pairing, Play, Tournament
+from noaimus.runner.tournament import LancePlay, Pairing, Play, Tournament
 
 # The normal quantile for a 95% interval.
 _Z = 1.96
@@ -28,6 +28,18 @@ class Estimate(NamedTuple):
 
 
 @dataclass(frozen=True, slots=True)
+class LanceBehaviour:
+    """How a team bets in one lance. A rate is None if it never had the occasion."""
+
+    # Of its turns to speak in the lance, how often it bet or raised, and how
+    # often with an órdago.
+    bets: float | None
+    ordagos: float | None
+    # Of the bets it had to answer in the lance, how many it raised.
+    raises: float | None
+
+
+@dataclass(frozen=True, slots=True)
 class Behaviour:
     """How a team plays. A rate is None if the team never had the occasion."""
 
@@ -40,10 +52,14 @@ class Behaviour:
     # Of its bets, how many it made with a hand that would lose to most of those
     # it may meet.
     bluffs: float | None
-    # Of the bets it had to answer, how many it accepted or raised.
+    # Of the bets it had to answer, how many it accepted or raised, and how many
+    # it raised.
     accepts: float | None
     # The seconds it takes to choose an action.
     seconds: float
+    raises: float | None = None
+    # The same, lance by lance.
+    lances: Mapping[Lance, LanceBehaviour] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,8 +128,31 @@ def ratings(tournament: Tournament) -> dict[str, Estimate]:
     deals drawn again at random, with replacement. It follows from the
     tournament's seed, like everything else.
     """
-    # Per deal, the matches each team won against each other.
-    deals: list[dict[tuple[str, str], int]] = []
+    return _ratings(
+        tournament.teams,
+        _deals(tournament),
+        random.Random(f"ratings of tournament {tournament.seed}"),
+    )
+
+
+def pooled_ratings(tournaments: Sequence[Tournament]) -> dict[str, Estimate]:
+    """One set of ratings for the teams of several tournaments, fitted together.
+
+    The tournaments may have different teams, as long as every team is linked
+    to every other through the matches played. With a single tournament, the
+    ratings are those of `ratings`.
+    """
+    if len(tournaments) == 1:
+        return ratings(tournaments[0])
+    teams = tuple(dict.fromkeys(team for t in tournaments for team in t.teams))
+    deals = [deal for tournament in tournaments for deal in _deals(tournament)]
+    seeds = ", ".join(str(tournament.seed) for tournament in tournaments)
+    return _ratings(teams, deals, random.Random(f"ratings of tournaments {seeds}"))
+
+
+def _deals(tournament: Tournament) -> list[dict[tuple[str, str], int]]:
+    """Per deal, the matches each team won against each other."""
+    deals = []
     for deal in range(tournament.deals):
         won = dict.fromkeys(
             ((p.teams[i], p.teams[1 - i]) for p in tournament.pairings for i in (0, 1)),
@@ -124,14 +163,18 @@ def ratings(tournament: Tournament) -> dict[str, Estimate]:
                 winner = match.winner
                 won[pairing.teams[winner], pairing.teams[1 - winner]] += 1
         deals.append(won)
-    fitted = _fit(tournament.teams, deals)
-    rng = random.Random(f"ratings of tournament {tournament.seed}")
-    drawn = [
-        _fit(tournament.teams, rng.choices(deals, k=len(deals)))
-        for _ in range(_RESAMPLES)
-    ]
+    return deals
+
+
+def _ratings(
+    teams: Sequence[str],
+    deals: Sequence[Mapping[tuple[str, str], int]],
+    rng: random.Random,
+) -> dict[str, Estimate]:
+    fitted = _fit(teams, deals)
+    drawn = [_fit(teams, rng.choices(deals, k=len(deals))) for _ in range(_RESAMPLES)]
     result = {}
-    for team in tournament.teams:
+    for team in teams:
         spread = sorted(ratings[team] for ratings in drawn)
         low = spread[round(0.025 * (_RESAMPLES - 1))]
         high = spread[round(0.975 * (_RESAMPLES - 1))]
@@ -142,13 +185,21 @@ def ratings(tournament: Tournament) -> dict[str, Estimate]:
 def _fit(
     teams: Sequence[str], deals: Sequence[Mapping[tuple[str, str], int]]
 ) -> dict[str, float]:
-    """The Bradley-Terry ratings for the matches won on the deals."""
-    wins = {pair: 0.5 + sum(deal[pair] for deal in deals) for pair in deals[0]}
+    """The Bradley-Terry ratings for the matches won on the deals.
+
+    A deal holds the pairs of teams that played on it; a resampled set of deals
+    may leave a pair out, or a team, whose rating then stays where it starts.
+    """
+    pairs = dict.fromkeys(pair for deal in deals for pair in deal)
+    wins = {pair: 0.5 + sum(deal.get(pair, 0) for deal in deals) for pair in pairs}
     strengths = dict.fromkeys(teams, 1.0)
     for _ in range(1000):
         updated = {}
         for team in teams:
             rivals = [other for other in teams if (team, other) in wins]
+            if not rivals:
+                updated[team] = strengths[team]
+                continue
             won = sum(wins[team, other] for other in rivals)
             played = sum(
                 (wins[team, other] + wins[other, team])
@@ -197,11 +248,15 @@ def _standing(sides: Sequence[tuple[Pairing, int]]) -> Standing:
 
 
 def _behaviour(plays: Sequence[Play]) -> Behaviour:
-    total = {f.name: sum(getattr(play, f.name) for play in plays) for f in fields(Play)}
-
-    def rate(count: str, out_of: str) -> float | None:
-        return total[count] / total[out_of] if total[out_of] else None
-
+    total = _total(plays, [f.name for f in fields(Play) if f.name != "lances"])
+    rate = _rate(total)
+    by_lance = {
+        lance: _total(
+            [play.lances[lance] for play in plays if lance in play.lances],
+            [f.name for f in fields(LancePlay)],
+        )
+        for lance in Lance
+    }
     return Behaviour(
         mus=rate("mus", "mus_turns"),
         bets=rate("bets", "bet_turns"),
@@ -209,4 +264,24 @@ def _behaviour(plays: Sequence[Play]) -> Behaviour:
         bluffs=rate("bluffs", "bets"),
         accepts=rate("accepted", "answers"),
         seconds=total["seconds"] / total["decisions"],
+        raises=rate("raises", "answers"),
+        lances={
+            lance: LanceBehaviour(
+                bets=_rate(counts)("bets", "turns"),
+                ordagos=_rate(counts)("ordagos", "turns"),
+                raises=_rate(counts)("raises", "answers"),
+            )
+            for lance, counts in by_lance.items()
+        },
     )
+
+
+def _total(counts: Sequence[object], names: Sequence[str]) -> dict[str, float]:
+    return {name: sum(getattr(count, name) for count in counts) for name in names}
+
+
+def _rate(total: Mapping[str, float]) -> Callable[[str, str], float | None]:
+    def rate(count: str, out_of: str) -> float | None:
+        return total[count] / total[out_of] if total[out_of] else None
+
+    return rate
