@@ -2,10 +2,11 @@
 
 from noaimus.training.tuning import (
     FITNESS,
+    SELF,
     CmaSettings,
     TuningSettings,
     fitness_of,
     tune,
 )
 
-__all__ = ["FITNESS", "CmaSettings", "TuningSettings", "fitness_of", "tune"]
+__all__ = ["FITNESS", "SELF", "CmaSettings", "TuningSettings", "fitness_of", "tune"]
