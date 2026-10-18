@@ -841,4 +841,10 @@ async function setup() {
   });
 }
 
-setup().then(() => guarded(openFromAddress)).catch(showError);
+// The address is read once every script of the page has run: dashboard.js comes
+// after this one, and the agents may be loaded before it.
+const loaded = new Promise((resolve) => {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", resolve, { once: true });
+  else resolve();
+});
+setup().then(() => loaded).then(() => guarded(openFromAddress)).catch(showError);
