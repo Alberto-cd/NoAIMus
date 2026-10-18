@@ -1,6 +1,6 @@
 # Strategies
 
-This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the rule-based baselines, the evaluation and tuning are implemented.
+This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the rule-based baselines, the evaluation, tuning and one tuned agent are implemented.
 
 A strategy is anything that, given what a player can see and the legal actions, picks an action. See [ENVIRONMENT.md](ENVIRONMENT.md) for what an agent observes and can do.
 
@@ -14,6 +14,7 @@ No training. These exist to give every other strategy something to be measured a
 | Passive | Never bets, accepts nothing, never asks for mus | Shows how much is won by hand quality alone |
 | Hand-strength heuristic | Bets and accepts according to how strong its hand is in each lance, using fixed thresholds | A reasonable non-bluffing opponent |
 | Expert heuristic | Hand strength plus position, score awareness and discarding for the best hand on average | The baseline to beat; approximates a competent human |
+| Tuned expert | The expert with parameters found by CMA-ES, bluffs included; see [Tuned agents](#tuned-agents) | The strongest agent so far |
 
 Hand strength in a lance is computed exactly: given a player's four cards, the probability that they beat a random opposing hand is a matter of enumeration. In pares, juego and punto the opposing hand is drawn from those that take part in the lance.
 
@@ -81,6 +82,32 @@ uv run noaimus tune runs/expert.jsonl --method cma-es --generations 100 --seed 1
 ```
 
 A checkpoint is taken every `--checkpoint-every` trials or generations, and every `--evaluate-every` checkpoints is evaluated; the untuned agent and the final checkpoint are always both. The evaluation opponents include `random` and `passive`, which the default pool leaves out, so a tuned agent is also measured against opponents it was not tuned against.
+
+### Tuned agents
+
+`tuned-expert` is the expert with the parameters found by CMA-ES, scored by matches won:
+
+```sh
+uv run noaimus tune runs/expert-cma.jsonl --method cma-es --generations 150 --deals 100 --checkpoint-every 10 --seed 1
+```
+
+The run took 38 minutes on 8 processes. Each generation played 12 sets of parameters and their mean on 100 deals against `random-low`, `hand-strength` and `expert`. The parameters are those of the last checkpoint, rounded to three decimals, in `src/noaimus/agents/tuned.py`. In its evaluations, on deals the tuning never played, its win rate against the expert rose from 50% for the untuned agent to 61.5% (57.3% to 65.5%) at the last checkpoint. On 500 deals from seed 2, used by neither, it beats the expert in 61.1% of 1000 games (59.2% to 63.0%), at +0.74 stones per hand.
+
+What the tuning changed, from the defaults:
+
+| | Default | Tuned | What it does |
+| --- | --- | --- | --- |
+| `bet` | 0.5 | 0.955 | Opens a bet only with a near-certain winner |
+| `steal` | 0.35 | 0.198 | Bets much more readily as the last to speak |
+| `raise_` | 0.7 | 0.882 | Raises only with a very strong hand |
+| `margin` | 0.1 | 0.437 | Needs much better than break-even odds to accept |
+| `opens` | 0.6 | 0.220 | Reads an opening bet as a weak signal |
+| `their_bluffs` | 0.15 | 0.771 | Expects most bets below the floor to be bluffs |
+| `ordagos` | 0.85 | 0.005 | Hardly credits an órdago with a good hand |
+| `desperate`, `ordago` | 0.15, 0.5 | 0.845, 0.969 | Calls órdago when behind, but only with an almost sure hand |
+| Bluffs by lance | 0 | grande 0.01, chica 0.17, pares 0.30, juego 0.72, punto 0.19 | Bluffs often in juego and pares, almost never in grande |
+
+It plays tighter in what it bets on its own hand and looser in what it believes of the others: it bets less, bluffs a quarter of its bets, and reads the opponents' bets as weak. Against the random agents, which bet at random, it wins slightly less often than the untuned expert; the tuning pool had only one of them, and the gain is against opponents that bet on their hands. The órdago settings are suspicious: in the pool only `random-low` calls órdago without a good hand, so the run may have learned from it that órdagos are bluffs. An opponent that calls órdago only with a strong hand would punish this, which is the kind of exploit [Things to watch for](#things-to-watch-for) warns about.
 
 ## Training
 
@@ -162,43 +189,47 @@ How the reported numbers are computed:
 
 | Team | Rating | 95% interval | Win rate | 95% interval | Stones per hand |
 | --- | --- | --- | --- | --- | --- |
-| expert | 1772 | 1748 to 1795 | 83.4% | 81.6% to 85.0% | +2.32 |
-| hand-strength | 1668 | 1652 to 1689 | 71.1% | 69.4% to 72.8% | +1.66 |
-| random-low | 1472 | 1460 to 1484 | 44.9% | 43.5% to 46.4% | −0.46 |
-| random | 1451 | 1435 to 1465 | 42.2% | 40.5% to 43.9% | −1.71 |
-| passive | 1138 | 1105 to 1167 | 8.4% | 6.8% to 10.2% | −1.75 |
+| tuned-expert | 1724 | 1704 to 1744 | 77.5% | 75.9% to 79.2% | +1.96 |
+| expert | 1693 | 1677 to 1709 | 74.0% | 72.5% to 75.3% | +1.63 |
+| hand-strength | 1612 | 1598 to 1629 | 63.5% | 61.8% to 65.2% | +1.09 |
+| random-low | 1424 | 1411 to 1436 | 38.8% | 37.4% to 40.2% | −1.11 |
+| random | 1409 | 1395 to 1422 | 36.9% | 35.2% to 38.5% | −2.57 |
+| passive | 1138 | 1101 to 1170 | 9.3% | 7.6% to 11.3% | −1.66 |
 
 How often the team on the left beats the one above:
 
-| | expert | hand-strength | random-low | random | passive |
-| --- | --- | --- | --- | --- | --- |
-| expert | – | 65.8% | 89.5% | 91.5% | 86.8% |
-| hand-strength | 34.2% | – | 80.8% | 87.5% | 82.0% |
-| random-low | 10.5% | 19.2% | – | 52.0% | 98.0% |
-| random | 8.5% | 12.5% | 48.0% | – | 99.8% |
-| passive | 13.2% | 18.0% | 2.0% | 0.2% | – |
+| | tuned-expert | expert | hand-strength | random-low | random | passive |
+| --- | --- | --- | --- | --- | --- | --- |
+| tuned-expert | – | 63.7% | 66.8% | 85.8% | 84.5% | 87.0% |
+| expert | 36.2% | – | 65.8% | 89.5% | 91.5% | 86.8% |
+| hand-strength | 33.2% | 34.2% | – | 80.8% | 87.5% | 82.0% |
+| random-low | 14.2% | 10.5% | 19.2% | – | 52.0% | 98.0% |
+| random | 15.5% | 8.5% | 12.5% | 48.0% | – | 99.8% |
+| passive | 13.0% | 13.2% | 18.0% | 2.0% | 0.2% | – |
 
 Stones per hand in each lance, won minus lost:
 
 | Team | Grande | Chica | Pares | Juego | Punto |
 | --- | --- | --- | --- | --- | --- |
-| expert | +0.97 | +0.70 | +0.36 | +0.18 | +0.12 |
-| hand-strength | +0.88 | +0.55 | +0.17 | −0.05 | +0.12 |
-| random-low | −0.32 | −0.10 | −0.01 | −0.01 | −0.02 |
-| random | −1.31 | −0.60 | +0.09 | +0.04 | +0.06 |
-| passive | −0.56 | −0.55 | −0.38 | −0.09 | −0.17 |
+| tuned-expert | +0.78 | +0.59 | +0.23 | +0.24 | +0.12 |
+| expert | +0.66 | +0.51 | +0.27 | +0.11 | +0.09 |
+| hand-strength | +0.59 | +0.38 | +0.11 | −0.09 | +0.09 |
+| random-low | −0.56 | −0.29 | −0.08 | −0.13 | −0.05 |
+| random | −1.66 | −0.89 | +0.02 | −0.01 | −0.03 |
+| passive | −0.49 | −0.53 | −0.37 | −0.10 | −0.16 |
 
 How each team plays. Every agent chooses in a few hundredths of a millisecond or less:
 
 | Team | Mus | Bets | Órdagos | Bluffs | Accepts |
 | --- | --- | --- | --- | --- | --- |
-| expert | 69.2% | 28.1% | 0.6% | 2.3% | 25.6% |
-| hand-strength | 57.9% | 26.2% | 0.0% | 0.0% | 34.1% |
-| random-low | 49.6% | 49.9% | 0.4% | 50.7% | 75.2% |
-| random | 50.6% | 94.9% | 2.9% | 50.8% | 89.5% |
+| tuned-expert | 67.4% | 21.9% | 2.2% | 25.4% | 19.8% |
+| expert | 68.4% | 28.6% | 1.0% | 2.2% | 24.0% |
+| hand-strength | 57.3% | 26.6% | 0.0% | 0.0% | 33.5% |
+| random-low | 49.4% | 49.7% | 0.3% | 50.7% | 74.7% |
+| random | 50.6% | 94.5% | 2.9% | 50.9% | 88.7% |
 | passive | 0.0% | 0.0% | 0.0% | – | 0.0% |
 
-The matrix shows something the ranking hides. The passive agent loses to everything, but not in the order of the ranking: the random agents beat it almost every game by betting into an opponent that never accepts, while the two heuristics, which bet only on good hands, let it win about one game in six.
+The matrix shows something the ranking hides. The passive agent loses to everything, but not in the order of the ranking: the random agents beat it almost every game by betting into an opponent that never accepts, while the heuristics, which bet only on good hands, let it win about one game in seven. And the tuned expert, first in the ranking, beats the random agents less often than the untuned expert does.
 
 ### Things to watch for
 
