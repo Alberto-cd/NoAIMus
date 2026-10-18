@@ -12,7 +12,7 @@ from noaimus.agents.baselines import (
     exponential,
     uniform,
 )
-from noaimus.agents.expert import ExpertAgent
+from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
 from noaimus.agents.strength import Odds, odds, strength
 from noaimus.env import Agent
@@ -33,13 +33,16 @@ PARAMETRISED: dict[str, Callable[[Mapping[str, Any]], Callable[[int], Agent]]] =
     "hand-strength": lambda params: (
         lambda seed: HandStrengthAgent(Thresholds(**params))
     ),
+    "expert": lambda params: lambda seed: ExpertAgent(ExpertParameters(**params), seed),
 }
 
 __all__ = [
     "AGENTS",
+    "EXPERT_RANGES",
     "PARAMETRISED",
     "Distribution",
     "ExpertAgent",
+    "ExpertParameters",
     "HandStrengthAgent",
     "HumanAgent",
     "Odds",
