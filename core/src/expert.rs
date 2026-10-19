@@ -34,6 +34,31 @@ pub struct Params {
 }
 
 impl Params {
+    /// The values, in the order of `ExpertParameters`.
+    pub fn values(&self) -> [f64; PARAMETERS] {
+        let b = self.bluff;
+        [
+            self.cut,
+            self.bet,
+            self.steal,
+            self.raise,
+            self.margin,
+            self.big_bet,
+            self.opens,
+            self.raises,
+            self.ordagos,
+            self.their_bluffs,
+            self.scale,
+            self.desperate,
+            self.ordago,
+            b[0],
+            b[1],
+            b[2],
+            b[3],
+            b[4],
+        ]
+    }
+
     pub fn from_values(v: &[f64; PARAMETERS]) -> Self {
         Self {
             cut: v[0],

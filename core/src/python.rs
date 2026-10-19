@@ -14,35 +14,15 @@ use crate::game::{Action, Config, Game};
 use crate::hands::LANCES;
 use crate::mt::Mt;
 use crate::search::{Objective, evaluate};
+use crate::table::win_table;
 use crate::world::{Position, Seen};
 
 fn encode(action: Action) -> u64 {
-    match action {
-        Action::Mus => 0,
-        Action::NoMus => 1,
-        Action::Discard(mask) => 2 | mask << 4,
-        Action::Paso => 3,
-        Action::Envido(stones) => 4 | u64::from(stones) << 4,
-        Action::Ordago => 5,
-        Action::Quiero => 6,
-        Action::NoQuiero => 7,
-    }
+    action.code()
 }
 
 fn decode(code: u64) -> Option<Action> {
-    let arg = code >> 4;
-    Some(match code & 0xf {
-        0 => Action::Mus,
-        1 => Action::NoMus,
-        2 => Action::Discard(arg),
-        3 => Action::Paso,
-        4 => Action::Envido(u8::try_from(arg).ok()?),
-        5 => Action::Ordago,
-        6 => Action::Quiero,
-        7 => Action::NoQuiero,
-        _ => return None,
-    })
-    .filter(|action| encode(*action) == code)
+    Action::from_code(code)
 }
 
 #[pyclass(module = "noaimus._core", from_py_object)]
@@ -340,16 +320,12 @@ fn search(
     if slip.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
         return Err(PyValueError::new_err("the slip is a probability"));
     }
-    let objective = match objective {
-        "stones" => Objective::Stones,
-        "game" => Objective::Game,
-        _ => return Err(PyValueError::new_err("the objective is stones or game")),
-    };
+    let params = Params::from_values(&parameters);
+    let objective = objective_named(py, objective, &position.position, &params)?;
     let actions = candidates
         .iter()
         .map(|&code| decode(code).ok_or_else(|| PyValueError::new_err("unknown action code")))
         .collect::<PyResult<Vec<_>>>()?;
-    let params = Params::from_values(&parameters);
     let budget = seconds.map(std::time::Duration::from_secs_f64);
     let position = &position.position;
     py.detach(|| {
@@ -359,6 +335,98 @@ fn search(
         )
     })
     .map_err(PyValueError::new_err)
+}
+
+/// Each action tried at the root, as (code, visits, mean, variance); the
+/// iterations run; and those dropped.
+type SearchedRoot = (Vec<(u64, u32, f64, f64)>, usize, usize);
+
+/// Information-set MCTS from the position, as `ismcts::search` describes. Returns,
+/// for each action tried at the root, its code, its visits and the mean and
+/// variance of its values,
+/// the number of iterations run, and the number dropped because a node's action
+/// could not be played in the world dealt.
+#[pyfunction]
+#[pyo3(signature = (position, parameters, objective, iterations, seconds, seed_key, slip=None, bets=vec![2, 5], exploration=0.7))]
+#[allow(clippy::too_many_arguments)]
+fn ismcts(
+    py: Python<'_>,
+    position: &RawPosition,
+    parameters: [f64; PARAMETERS],
+    objective: &str,
+    iterations: usize,
+    seconds: Option<f64>,
+    seed_key: Vec<u32>,
+    slip: Option<f64>,
+    bets: Vec<u8>,
+    exploration: f64,
+) -> PyResult<SearchedRoot> {
+    if slip.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
+        return Err(PyValueError::new_err("the slip is a probability"));
+    }
+    let params = Params::from_values(&parameters);
+    let settings = crate::ismcts::Settings {
+        params,
+        objective: objective_named(py, objective, &position.position, &params)?,
+        exploration,
+        iterations,
+        budget: seconds.map(std::time::Duration::from_secs_f64),
+        slip,
+        bets,
+    };
+    let position = &position.position;
+    let root = py
+        .detach(|| {
+            let mut rng = Mt::from_key(&seed_key);
+            crate::ismcts::search(position, &settings, &mut rng)
+        })
+        .map_err(PyValueError::new_err)?;
+    let actions = root
+        .actions
+        .into_iter()
+        .map(|(action, visits, mean, variance)| (action.code(), visits, mean, variance))
+        .collect();
+    Ok((actions, root.iterations, root.lost))
+}
+
+/// The objective by name. The table that "chance" reads is built the first time
+/// it is asked for, for the rules of the position and the rollouts' parameters.
+fn objective_named(
+    py: Python<'_>,
+    name: &str,
+    position: &Position,
+    params: &Params,
+) -> PyResult<Objective> {
+    match name {
+        "stones" => Ok(Objective::Stones),
+        "game" => Ok(Objective::Game),
+        "chance" => {
+            let (eight, target) = (position.eight, position.target);
+            Ok(Objective::Chance(
+                py.detach(|| win_table(eight, target, params)),
+            ))
+        }
+        _ => Err(PyValueError::new_err(
+            "the objective is stones, game or chance",
+        )),
+    }
+}
+
+/// The chance of winning the game from a score, as the "chance" objective reads
+/// it: the pair with `ours` stones against the one with `theirs`, the next mano in
+/// the first pair or not, every seat playing as the expert with `parameters`.
+#[pyfunction]
+fn win_chance(
+    py: Python<'_>,
+    eight: bool,
+    target: u16,
+    parameters: [f64; PARAMETERS],
+    ours: u16,
+    theirs: u16,
+    mano_ours: bool,
+) -> f64 {
+    let params = Params::from_values(&parameters);
+    py.detach(|| win_table(eight, target, &params).chance(ours, theirs, mano_ours))
 }
 
 /// Play `games` games of uniformly random legal actions, for timing the engine.
@@ -394,6 +462,8 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<RawExpert>()?;
     module.add_class::<RawPosition>()?;
     module.add_function(wrap_pyfunction!(search, module)?)?;
+    module.add_function(wrap_pyfunction!(ismcts, module)?)?;
+    module.add_function(wrap_pyfunction!(win_chance, module)?)?;
     module.add_function(wrap_pyfunction!(play_random, module)?)?;
     Ok(())
 }

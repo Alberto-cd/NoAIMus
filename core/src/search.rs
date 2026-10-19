@@ -11,46 +11,49 @@ use crate::expert::{Expert, Params};
 use crate::game::{Action, Game};
 use crate::hands::pair_of;
 use crate::mt::Mt;
+use crate::table::WinTable;
 use crate::world::{Model, Position};
 
 /// What a rollout is scored by, from the seat's pair's point of view.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub enum Objective {
     /// Stones won less stones lost, until the end of the hand.
     Stones,
     /// Whether the game is won: 1 if it is, 0 if it is lost, played to the end.
     Game,
+    /// The chance of winning the game, played to the end of the hand and read
+    /// from the table from there.
+    Chance(&'static WinTable),
 }
 
 // A game rollout that has not ended after this many hands counts as a draw.
 const MAX_HANDS: u32 = 200;
 
-/// Play the game out from here with the expert in every seat; its value to the
-/// pair of `seat`.
-pub fn rollout(
-    mut game: Game,
-    seat: u8,
-    objective: Objective,
-    params: &Params,
-    key: [u32; 2],
-) -> f64 {
-    let mut experts: Vec<Expert> = (0..4)
-        .map(|s| Expert::new(*params, &[key[0], key[1], s]))
-        .collect();
-    let (ours, theirs) = (pair_of(seat) as usize, 1 - pair_of(seat) as usize);
-    let before = game.scores;
-    let hand = game.hand_number;
+/// The four experts of a rollout, each seeded from `key` and its seat.
+pub fn experts(params: &Params, key: [u32; 2]) -> [Expert; 4] {
+    [0, 1, 2, 3].map(|s| Expert::new(*params, &[key[0], key[1], s]))
+}
+
+/// Let the experts play on until the objective is decided: the end of hand
+/// `hand` for stones and chance, the end of the game for the game.
+pub fn play_out(game: &mut Game, experts: &mut [Expert; 4], hand: u32, objective: Objective) {
     while let Some(player) = game.current_player() {
         let over = match objective {
-            Objective::Stones => game.hand_number != hand,
+            Objective::Stones | Objective::Chance(_) => game.hand_number != hand,
             Objective::Game => game.hand_number - hand >= MAX_HANDS,
         };
         if over {
             break;
         }
-        let action = experts[player as usize].act(&game);
+        let action = experts[player as usize].act(game);
         game.step(action).expect("the expert plays legal actions");
     }
+}
+
+/// What the game, played out, is worth to the pair of `seat`, from the score
+/// `before`.
+pub fn score(game: &Game, before: [u16; 2], seat: u8, objective: Objective) -> f64 {
+    let (ours, theirs) = (pair_of(seat) as usize, 1 - pair_of(seat) as usize);
     match objective {
         Objective::Stones => {
             let gained = |pair: usize| f64::from(game.scores[pair]) - f64::from(before[pair]);
@@ -61,7 +64,31 @@ pub fn rollout(
             Some(_) => 0.0,
             None => 0.5,
         },
+        Objective::Chance(table) => match game.winner {
+            Some(pair) if pair as usize == ours => 1.0,
+            Some(_) => 0.0,
+            None => table.chance(
+                game.scores[ours],
+                game.scores[theirs],
+                pair_of(game.mano) as usize == ours,
+            ),
+        },
     }
+}
+
+/// Play the game out from here with the expert in every seat; its value to the
+/// pair of `seat`.
+pub fn rollout(
+    mut game: Game,
+    seat: u8,
+    objective: Objective,
+    params: &Params,
+    key: [u32; 2],
+) -> f64 {
+    let before = game.scores;
+    let hand = game.hand_number;
+    play_out(&mut game, &mut experts(params, key), hand, objective);
+    score(&game, before, seat, objective)
 }
 
 // With a model, how many deals are weighed for every world played.
