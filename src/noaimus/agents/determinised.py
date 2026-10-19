@@ -17,7 +17,7 @@ from noaimus.core import encode, position
 from noaimus.engine import Action, Envido
 from noaimus.env import Agent, Observation
 
-type Objective = Literal["stones", "game"]
+type Objective = Literal["stones", "game", "chance"]
 
 
 class DeterminisedAgent(Agent):
