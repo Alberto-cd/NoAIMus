@@ -62,11 +62,11 @@ Search runs on the [Rust core](ENVIRONMENT.md#engine-performance), which plays t
 
 ### Determinised Monte Carlo
 
-`determinised` and `determinised-game` decide by trying each action in many deals of the cards they cannot see:
+`determinised`, `determinised-game` and `determinised-chance` decide by trying each action in many deals of the cards they cannot see:
 
 1. **Deal a world.** The cards the agent has not seen are dealt at random to the other hands, the stock and the discard pile, as many to each as the moves of the hand leave there. A world respects the pares and juego the others declared, and is played up to the agent's turn again, so it matches the real game in everything the agent can see.
 2. **Read the others' moves.** Each world is weighed by how likely the others' moves in the current round were, had they held the hands dealt to them and played as the expert: who asked for mus and who cut it, and every bet, call and pass. A move the expert would not make keeps a small probability, the *slip* (0.1). Ten worlds are dealt and weighed for every one played, and those played are drawn from them by weight.
-3. **Play every candidate out.** Each legal action is played in the same worlds, and then all four seats play as the tuned expert: to the end of the hand for `determinised`, scored in stones won less stones lost, and to the end of the game for `determinised-game`, scored by whether it is won. Only bets of 2 and 5 stones are tried, besides órdago.
+3. **Play every candidate out.** Each legal action is played in the same worlds, and then all four seats play as the tuned expert: to the end of the hand for `determinised`, scored in stones won less stones lost; to the end of the game for `determinised-game`, scored by whether it is won; and to the end of the hand for `determinised-chance`, scored by the [chance of winning the game](#winning-chances) from the score it leaves. Only bets of 2 and 5 stones are tried, besides órdago.
 4. **Leave the expert only when sure.** The agent plays what the tuned expert would, unless the action that did best beats it by more than two standard errors, deal by deal.
 
 Each decision plays 100 worlds. Each step was needed. Against `tuned-expert`, on 200 deals from seed 6001 (400 games), `determinised` won:
@@ -89,7 +89,39 @@ Head to head, `determinised-game` beats `tuned-expert` in 75.5% of games (71.1% 
 
 Playing for the game rather than the hand's stones is what makes the difference. The two agents see the same worlds and make the same kind of choice, but stones are a poor measure of an órdago, which is worth the game and scores no more than the stones the winners still needed, and of any bet near the end of a game, when a stone more or less can decide it. `determinised-game` accepts 42% of bets against `determinised`'s 62%, and goes órdago less, at 8% of its bets against 12%.
 
-Both share the limits of the method. They assume everyone, themselves included, plays as the tuned expert after this decision, so they cannot plan a bluff or see what their own moves give away, and they read the others' moves only through that same model: an opponent who plays otherwise is read wrongly. Each decision takes tens of milliseconds where the expert takes hundredths.
+`determinised-chance` came after these, with the [table of winning chances](#winning-chances): on the deals of seed 6001 it beats `tuned-expert` in 75.2% of games (71.4% to 78.7%) at 43 ms a decision, as well as `determinised-game` does at less than half its time.
+
+All three share the limits of the method. They assume everyone, themselves included, plays as the tuned expert after this decision, so they cannot plan a bluff or see what their own moves give away, and they read the others' moves only through that same model: an opponent who plays otherwise is read wrongly. Each decision takes tens of milliseconds where the expert takes hundredths.
+
+### Winning chances
+
+What a hand's result is worth depends on the score: two stones are nothing at 5 to 5 and the game at 38 to 30. The *chance* objective plays a rollout only to the end of the hand and reads, from a table, the chance of winning the game from the score it leaves, so a search gets the value of playing for the game at the cost of playing for the hand.
+
+The table holds, for every score below the target and with the next mano in either pair, the chance of winning when all four seats play as the tuned expert. It is built backwards from the target: every hand scores at least one stone, since grande is always worth one to someone, so a hand from a score leads only to higher totals. From each score the experts play 128 hands, and the chance there is the mean of what each led to: the game won or lost in it, or the chance at the score it left. It takes about 7 seconds on 8 threads, once per process, and is built for the rules and rollout parameters in use.
+
+Each entry is the mean of 128 hands, so it is noisy, but the game is the same for both pairs and the table agrees with itself: a pair's chance from a score and the other pair's from the same score seen the other way round add up to 1 within 0.014 on average. At 0 to 0 the pair with the mano wins 49%; at 10 to 0, 76%; at 30 to 20, 83%.
+
+### Information-set MCTS
+
+`ismcts`, `ismcts-game` and `ismcts-chance` search a tree of their own decisions in the rest of the hand:
+
+1. **Deal a world**, weighed by the others' moves, as determinised Monte Carlo does.
+2. **Walk the tree in it.** At each of its own decisions the agent chooses an action by UCB1, and between them the other three seats play as the tuned expert, holding the cards the world dealt them. A node is what the agent has seen by then: the others' moves as the table saw them, the lance and who declared pares and juego, and its own hand after each draw. Worlds share a node exactly when the agent could not tell them apart there, so it plans its later decisions in the hand, a bet now and what to do if raised, knowing only what it would know then.
+3. **Play out below the tree**, with the tuned expert in every seat, and score as the objective says: stones for `ismcts`, the game for `ismcts-game`, the [winning chance](#winning-chances) for `ismcts-chance`. Every edge on the path gets the value.
+4. **Leave the expert only when sure.** The agent plays the action tried most if its mean beats that of the tuned expert's choice by more than two standard errors, and the expert's choice otherwise.
+
+It searches for 0.1 s per decision, about 1,000 iterations with stones and 1,900 with the winning chance, but only 350 when every rollout plays to the end of the game. Its partners and opponents are a model, not players it optimises for, so like determinised Monte Carlo it reads the others only through the expert.
+
+On the deals of seed 6001, 400 games each, its win rate against `tuned-expert` went:
+
+| Version | `ismcts` | `ismcts-game` | `ismcts-chance` |
+| --- | --- | --- | --- |
+| Most visited action | 62.3% | 53.0% | 67.0% |
+| Leaving the expert only when sure | 68.5% | | 70.5% |
+
+Rolling out to the end of the game leaves it too few iterations, and the winning chance fixes that. Without the anchor of step 4 it went órdago with a fifth of its bets, accepted seven bets in ten and asked for mus a third as often as anyone else: choosing the best of noisy averages at each of its own decisions makes the lines with most of them look better than they are. With it, `ismcts-chance` and `determinised-chance` are even on the same deals, at 51.7% (48.0% to 55.4%).
+
+On 200 deals from seed 7001, which none of these choices looked at, 400 games each, `ismcts-chance` beats `tuned-expert` in 73.0% of games (69.0% to 76.6%), searching for a fixed 0.1 s a decision, and `determinised-chance` in 53.2% (49.4% to 57.0%): a little ahead, though not surely.
 
 ## Optimization
 
