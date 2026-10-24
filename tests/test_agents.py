@@ -31,17 +31,26 @@ from noaimus.engine import (
 from noaimus.env import Agent
 from noaimus.runner import play_game, replay
 
-# Agents that search at every decision, and so play one game here instead of five.
-_SEARCHING = {"determinised", "determinised-game"}
+# Agents that search at every decision, and so play one game a side against the
+# random agent instead of every pairing.
+_SEARCHING = {name for name in AGENTS if name.startswith(("determinised", "ismcts"))}
+_QUICK = [name for name in AGENTS if name not in _SEARCHING]
 
 
-@pytest.mark.parametrize("first", AGENTS)
-@pytest.mark.parametrize("second", AGENTS)
+@pytest.mark.parametrize("first", _QUICK)
+@pytest.mark.parametrize("second", _QUICK)
 def test_every_baseline_plays_complete_games(first: str, second: str) -> None:
-    games = 1 if {first, second} & _SEARCHING else 5
-    for seed in range(games):
+    for seed in range(5):
         agents = [AGENTS[first if seat % 2 == 0 else second](seed) for seat in range(4)]
         record = play_game(agents, seed=seed)
+        assert record.scores[record.winner] == 40
+
+
+@pytest.mark.parametrize("searching", sorted(_SEARCHING))
+def test_every_search_agent_plays_complete_games(searching: str) -> None:
+    for seed, pair in enumerate((0, 1)):
+        names = [searching if seat % 2 == pair else "random" for seat in range(4)]
+        record = play_game([AGENTS[name](seed) for name in names], seed=seed)
         assert record.scores[record.winner] == 40
 
 

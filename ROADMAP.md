@@ -87,7 +87,7 @@ Shows how agents improve while they train and how they compare once evaluated, s
 
 - [x] The rules engine in Rust, playing the same games as the Python engine, with cheap copies and hidden cards that can be dealt again
 - [x] Determinised Monte Carlo agent, looking ahead for stones this hand or, as an option, for the game
-- [ ] Information-set MCTS agent
+- [x] Information-set MCTS agent
 - [ ] CFR on an abstracted single hand, with its exploitability shown in the dashboard
 
 **Done when:** with a fixed time for each decision, the strongest search agent beats the tuned expert, with the 95% interval of its win rate above 50%, on deals not used to build it; the other search agents are ranked against it; and CFR's exploitability is shown falling as it trains.

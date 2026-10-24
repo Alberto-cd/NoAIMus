@@ -19,6 +19,40 @@ pub enum Action {
     NoQuiero,
 }
 
+impl Action {
+    /// The action as an integer: the kind in the low four bits, in the order of
+    /// the variants, and its argument above them, the stones of an envido or the
+    /// card mask of a discard. This is how actions cross into Python.
+    pub fn code(self) -> u64 {
+        match self {
+            Action::Mus => 0,
+            Action::NoMus => 1,
+            Action::Discard(mask) => 2 | mask << 4,
+            Action::Paso => 3,
+            Action::Envido(stones) => 4 | u64::from(stones) << 4,
+            Action::Ordago => 5,
+            Action::Quiero => 6,
+            Action::NoQuiero => 7,
+        }
+    }
+
+    pub fn from_code(code: u64) -> Option<Self> {
+        let arg = code >> 4;
+        Some(match code & 0xf {
+            0 => Action::Mus,
+            1 => Action::NoMus,
+            2 => Action::Discard(arg),
+            3 => Action::Paso,
+            4 => Action::Envido(u8::try_from(arg).ok()?),
+            5 => Action::Ordago,
+            6 => Action::Quiero,
+            7 => Action::NoQuiero,
+            _ => return None,
+        })
+        .filter(|action| action.code() == code)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Mus = 0,

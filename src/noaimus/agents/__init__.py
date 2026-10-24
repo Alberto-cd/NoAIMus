@@ -16,6 +16,7 @@ from noaimus.agents.baselines import (
 from noaimus.agents.determinised import DeterminisedAgent
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
+from noaimus.agents.ismcts import ISMCTSAgent
 from noaimus.agents.strength import Odds, odds, strength
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.env import Agent
@@ -31,6 +32,10 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "tuned-expert": lambda seed: ExpertAgent(TUNED_EXPERT, seed),
     "determinised": lambda seed: DeterminisedAgent(seed),
     "determinised-game": lambda seed: DeterminisedAgent(seed, objective="game"),
+    "determinised-chance": lambda seed: DeterminisedAgent(seed, objective="chance"),
+    "ismcts": lambda seed: ISMCTSAgent(seed),
+    "ismcts-game": lambda seed: ISMCTSAgent(seed, objective="game"),
+    "ismcts-chance": lambda seed: ISMCTSAgent(seed, objective="chance"),
 }
 
 # The agents that take parameters, which a tuning run searches over and a
@@ -64,6 +69,7 @@ __all__ = [
     "ExpertParameters",
     "HandStrengthAgent",
     "HumanAgent",
+    "ISMCTSAgent",
     "Odds",
     "PassiveAgent",
     "RandomAgent",

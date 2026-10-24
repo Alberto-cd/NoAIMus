@@ -82,3 +82,22 @@ def search(
     seed_key: list[int],
     slip: float | None = None,
 ) -> list[list[float]]: ...
+def ismcts(
+    position: RawPosition,
+    parameters: list[float],
+    objective: str,
+    iterations: int,
+    seconds: float | None,
+    seed_key: list[int],
+    slip: float | None = None,
+    bets: list[int] = ...,
+    exploration: float = 0.7,
+) -> tuple[list[tuple[int, int, float, float]], int, int]: ...
+def win_chance(
+    eight: bool,
+    target: int,
+    parameters: list[float],
+    ours: int,
+    theirs: int,
+    mano_ours: bool,
+) -> float: ...
