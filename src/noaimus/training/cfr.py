@@ -109,7 +109,8 @@ def train_cfr(
                     "hands per second": step / trained if trained else 0.0,
                 },
             )
-            checkpoint = log.checkpoint(step, "cfr", {"policy": str(last)})
+            # With forward slashes, so that a log made on Windows plays elsewhere.
+            checkpoint = log.checkpoint(step, "cfr", {"policy": last.as_posix()})
             done = step >= settings.iterations
             if checkpoints % settings.evaluate_every == 0 or done:
                 log.evaluate(checkpoint)
