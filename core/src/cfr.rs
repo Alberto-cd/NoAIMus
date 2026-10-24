@@ -1,24 +1,29 @@
 //! Counterfactual regret minimisation on an abstraction of one hand.
 //!
-//! The abstract game is the real hand with fewer choices: at most one mus round,
+//! The abstract game is the real hand with fewer choices: at most two mus rounds,
 //! after which the hand is cut; discards made as the expert makes them; bets of 2
-//! stones only, raised at most once in a lance; órdago, quiero and no quiero as
+//! or 5 stones, raised at most once in a lance; órdago, quiero and no quiero as
 //! they are. Every abstract action is a legal action of the real game, so a policy
-//! for the abstraction plays the real game as it is.
+//! for the abstraction plays the real game as it is. This is the second version of
+//! the abstraction; docs/STRATEGIES.md describes both, and what the first taught.
 //!
 //! Each seat has its own information sets, built from its own cards only: its
-//! seat from the mano, the score, and in the mus round what its hand is worth and
-//! how many asked for mus before it; in a lance, how strong its hand is there, who
-//! else takes part, the moves of the lance so far and what earlier lances left in
-//! the pot. The abstraction forgets the rest, so it does not recall perfectly.
+//! seat from the mano, the score, and in the mus round what its hand is worth, how
+//! many asked for mus before it and how many rounds went before; in a lance, how
+//! strong its hand is there, who else takes part, the bets of the lance so far,
+//! what its partner did in it and which pair cut the mus. The abstraction forgets
+//! the rest, so it does not recall perfectly.
 //!
 //! A hand is scored by the chance of winning the game from the score it leaves,
 //! from a score drawn at random for each hand, so the policy plays for the game.
 //! Partners share that score, and opponents have its complement.
 //!
 //! Training is external-sampling Monte Carlo CFR with regret matching+: in each
-//! iteration one seat explores all its actions, and the other three play the
-//! current strategy, the hand and the score drawn at random.
+//! hand one seat explores all its actions, and the other three play the current
+//! strategy, the hand and the score drawn at random. Hands are played in batches,
+//! all against the strategy as it stood when the batch began, in chunks that run
+//! side by side and whose updates are added in the order of the chunks; each hand
+//! is drawn from its own number. So a run is the same on any number of threads.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -38,24 +43,30 @@ pub enum Abstract {
     NoMus = 1,
     Paso = 2,
     Bet = 3,
-    Ordago = 4,
-    Quiero = 5,
-    NoQuiero = 6,
+    BigBet = 4,
+    Ordago = 5,
+    Quiero = 6,
+    NoQuiero = 7,
 }
 
-pub const KINDS: usize = 7;
+pub const KINDS: usize = 8;
 const ALL: [Abstract; KINDS] = [
     Abstract::Mus,
     Abstract::NoMus,
     Abstract::Paso,
     Abstract::Bet,
+    Abstract::BigBet,
     Abstract::Ordago,
     Abstract::Quiero,
     Abstract::NoQuiero,
 ];
 
-// A bet is raised at most once in a lance: from a stake of 4, no more envidos.
-const MAX_STAKE: u16 = 4;
+// The mus is asked for in at most this many rounds; in the next the hand is cut.
+const MUS_ROUNDS: usize = 2;
+// A lance sees at most this many bets: one, and one raise.
+const BETS: usize = 2;
+// What a policy file starts with, for this version of the abstraction.
+const MAGIC: &[u8; 12] = b"NOAIMUS-CFR2";
 
 impl Abstract {
     pub fn action(self) -> Action {
@@ -64,46 +75,60 @@ impl Abstract {
             Abstract::NoMus => Action::NoMus,
             Abstract::Paso => Action::Paso,
             Abstract::Bet => Action::Envido(2),
+            Abstract::BigBet => Action::Envido(5),
             Abstract::Ordago => Action::Ordago,
             Abstract::Quiero => Action::Quiero,
             Abstract::NoQuiero => Action::NoQuiero,
         }
     }
 
-    /// What a real action counts as in a lance's history: a bet of any size is a
-    /// bet. A discard is no choice of the abstraction.
+    /// What a real action counts as in a lance's history: a bet of 2 or 3 stones
+    /// is a bet, a larger one a big bet. A discard is no choice of the abstraction.
     pub fn of(action: Action) -> Option<Self> {
         Some(match action {
             Action::Mus => Abstract::Mus,
             Action::NoMus => Abstract::NoMus,
             Action::Paso => Abstract::Paso,
-            Action::Envido(_) => Abstract::Bet,
+            Action::Envido(n) if n < 4 => Abstract::Bet,
+            Action::Envido(_) => Abstract::BigBet,
             Action::Ordago => Abstract::Ordago,
             Action::Quiero => Abstract::Quiero,
             Action::NoQuiero => Abstract::NoQuiero,
             Action::Discard(_) => return None,
         })
     }
+
+    fn bets(self) -> bool {
+        matches!(self, Abstract::Bet | Abstract::BigBet | Abstract::Ordago)
+    }
 }
 
-/// The abstract actions open to the player to act. `mus_rounds` is how many mus
-/// rounds were played before this one: after one, the hand is cut.
-pub fn choices(game: &Game, mus_rounds: usize) -> Vec<Abstract> {
+/// The bets made in the lance under way, in the moves of the round.
+fn bets_in(game: &Game, moves: &[Move]) -> usize {
+    moves
+        .iter()
+        .filter(|m| m.2.is_some() && m.2 == game.lance)
+        .filter(|m| matches!(Abstract::of(m.1), Some(Abstract::Bet | Abstract::BigBet)))
+        .count()
+}
+
+/// The abstract actions open to the player to act, from the moves of the round
+/// and how many mus rounds went before it.
+pub fn choices(game: &Game, moves: &[Move], mus_rounds: usize) -> Vec<Abstract> {
     match game.phase {
-        Phase::Mus if mus_rounds == 0 => vec![Abstract::Mus, Abstract::NoMus],
+        Phase::Mus if mus_rounds < MUS_ROUNDS => vec![Abstract::Mus, Abstract::NoMus],
         Phase::Mus => vec![Abstract::NoMus],
-        Phase::Betting => ALL
-            .iter()
-            .copied()
-            .filter(|a| match a {
-                Abstract::Bet => {
-                    game.bet.is_none_or(|b| !b.ordago && b.stake < MAX_STAKE)
-                        && game.is_legal(Action::Envido(2))
-                }
-                Abstract::Mus | Abstract::NoMus => false,
-                other => game.is_legal(other.action()),
-            })
-            .collect(),
+        Phase::Betting => {
+            let raising = game.bet.is_none_or(|b| !b.ordago) && bets_in(game, moves) < BETS;
+            ALL.iter()
+                .copied()
+                .filter(|a| match a {
+                    Abstract::Bet | Abstract::BigBet => raising && game.is_legal(a.action()),
+                    Abstract::Mus | Abstract::NoMus => false,
+                    other => game.is_legal(other.action()),
+                })
+                .collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -126,17 +151,27 @@ pub fn key(game: &Game, moves: &[Move], mus_rounds: usize) -> u64 {
     let score = band(target - game.scores[ours]) * 3 + band(target - game.scores[1 - ours]);
     let held = ranks(game.hands[seat as usize].as_slice(), eight);
     let base = position << 1 | score << 3;
+    // Whose move it was, as the seat sees it: its pair's (0) or the others' (1).
+    let side = |mover: u8| u64::from(pair_of(mover) != pair_of(seat));
     match game.phase {
         Phase::Mus => {
             let share = TIE_SHARES[position as usize];
             let worth = tables(eight).worth(held.as_slice(), share).floor().min(9.0) as u64;
             let asked = moves.iter().filter(|m| m.1 == Action::Mus).count() as u64;
-            base | worth << 7 | asked << 11 | (mus_rounds.min(1) as u64) << 14
+            base | worth << 7 | asked << 11 | (mus_rounds.min(MUS_ROUNDS) as u64) << 14
         }
         _ => {
             let lance = game.lance.expect("a lance is on");
             let odds = tables(eight).odds(lance, held.as_slice());
-            let strength = ((odds.win + odds.tie / 2.0) * 8.0).floor().min(7.0) as u64;
+            // Grande and chica are told apart by finer bands: every hand plays them.
+            let bands = if matches!(lance, Lance::Grande | Lance::Chica) {
+                16.0
+            } else {
+                8.0
+            };
+            let strength = ((odds.win + odds.tie / 2.0) * bands)
+                .floor()
+                .min(bands - 1.0) as u64;
             let declared = match lance {
                 Lance::Pares => game.pares_declared,
                 Lance::Juego => game.juego_declared,
@@ -148,59 +183,114 @@ pub fn key(game: &Game, moves: &[Move], mus_rounds: usize) -> u64 {
                     m | u64::from(d[((seat + off) % 4) as usize]) << i
                 })
             });
-            let pot: u16 = game.pots.iter().flatten().sum();
-            let pot = match pot {
-                0..=1 => 0,
-                2..=4 => 1,
-                _ => 2,
-            };
-            let mut sequence = 0u64;
-            let mut length = 0u64;
+            let mut cut = 0u64;
+            // The lance's moves, as what they leave: up to two bets, each its kind
+            // and its pair's side, and what the partner did in the lance.
+            let mut bets = 0u64;
+            let mut count = 0u64;
+            let mut partner = 0u64;
             for &(mover, action, at) in moves {
-                if at != Some(lance) {
-                    continue;
-                }
                 let Some(kind) = Abstract::of(action) else {
                     continue;
                 };
-                // Whose move it was, as the seat sees it: its pair's or the others'.
-                let side = u64::from(pair_of(mover) != pair_of(seat));
-                if length < 7 {
-                    sequence |= (kind as u64 * 2 + side) << (4 * length);
+                if kind == Abstract::NoMus {
+                    cut = side(mover);
                 }
-                length += 1;
+                if at != Some(lance) {
+                    continue;
+                }
+                if kind.bets() && count < 2 {
+                    let size = match kind {
+                        Abstract::Bet => 1,
+                        Abstract::BigBet => 2,
+                        _ => 3,
+                    };
+                    bets |= (size * 2 + side(mover)) << (3 * count);
+                    count += 1;
+                }
+                if mover != seat && pair_of(mover) == pair_of(seat) {
+                    partner = match kind {
+                        Abstract::Paso => 1,
+                        Abstract::NoQuiero => 2,
+                        _ => 3,
+                    };
+                }
             }
             1 | base
                 | (lance as u64) << 7
                 | strength << 10
-                | pattern << 13
-                | pot << 16
-                | length.min(7) << 18
-                | sequence << 21
+                | pattern << 14
+                | cut << 17
+                | count << 18
+                | bets << 20
+                | partner << 26
         }
     }
 }
 
-/// Regrets and the strategy summed over the iterations, by abstract action.
+/// Regrets and the strategy summed over the hands, by abstract action. Kept in
+/// single precision, which halves the table that training reads.
 #[derive(Clone, Copy, Default)]
 struct Node {
-    regrets: [f64; KINDS],
-    sums: [f64; KINDS],
+    regrets: [f32; KINDS],
+    sums: [f32; KINDS],
 }
 
 /// The strategy of regret matching: in proportion to the positive regrets, or
 /// even if none is positive.
-fn matched(regrets: &[f64; KINDS], open: &[Abstract]) -> [f64; KINDS] {
+fn matched(regrets: &[f32; KINDS], open: &[Abstract]) -> [f64; KINDS] {
     let mut strategy = [0.0; KINDS];
-    let total: f64 = open.iter().map(|&a| regrets[a as usize].max(0.0)).sum();
+    let total: f64 = open
+        .iter()
+        .map(|&a| f64::from(regrets[a as usize].max(0.0)))
+        .sum();
     for &a in open {
         strategy[a as usize] = if total > 0.0 {
-            regrets[a as usize].max(0.0) / total
+            f64::from(regrets[a as usize].max(0.0)) / total
         } else {
             1.0 / open.len() as f64
         };
     }
     strategy
+}
+
+// The table is split by key into this many shards, so that the updates of a
+// batch can be added to it by every thread at once.
+const SHARDS: usize = 64;
+
+fn shard_of(key: u64) -> usize {
+    // A multiplicative hash spreads keys that differ only in their high bits.
+    (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 58) as usize % SHARDS
+}
+
+/// Nodes by information set, in shards.
+#[derive(Default)]
+struct Table {
+    shards: Vec<HashMap<u64, Node>>,
+}
+
+impl Table {
+    fn new() -> Self {
+        Self {
+            shards: (0..SHARDS).map(|_| HashMap::new()).collect(),
+        }
+    }
+
+    fn get(&self, key: u64) -> Option<&Node> {
+        self.shards[shard_of(key)].get(&key)
+    }
+
+    fn entry(&mut self, key: u64) -> &mut Node {
+        self.shards[shard_of(key)].entry(key).or_default()
+    }
+
+    fn len(&self) -> usize {
+        self.shards.iter().map(HashMap::len).sum()
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&u64, &Node)> {
+        self.shards.iter().flatten()
+    }
 }
 
 /// A strategy for the abstract game: by information set, the probability of each
@@ -236,7 +326,7 @@ impl Policy {
     pub fn save(&self, out: &mut impl Write) -> std::io::Result<()> {
         let mut keys: Vec<&u64> = self.strategy.keys().collect();
         keys.sort_unstable();
-        out.write_all(b"NOAIMUS-CFR1")?;
+        out.write_all(MAGIC)?;
         out.write_all(&(keys.len() as u64).to_le_bytes())?;
         for key in keys {
             out.write_all(&key.to_le_bytes())?;
@@ -251,7 +341,7 @@ impl Policy {
         let invalid = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
         let mut magic = [0u8; 12];
         input.read_exact(&mut magic)?;
-        if &magic != b"NOAIMUS-CFR1" {
+        if &magic != MAGIC {
             return Err(invalid("not a CFR policy"));
         }
         let mut count = [0u8; 8];
@@ -357,39 +447,39 @@ impl Rules {
     }
 }
 
-/// External-sampling Monte Carlo CFR on the abstract game.
-pub struct Trainer {
-    pub rules: Rules,
-    nodes: HashMap<u64, Node>,
-    pub iterations: u64,
-    rng: Mt,
+/// The hand numbered `number` of a run seeded with `seed`: its own generator.
+fn generator(seed: [u32; 2], number: u64) -> Mt {
+    Mt::from_key(&[seed[0], seed[1], (number >> 32) as u32, number as u32])
 }
 
-impl Trainer {
-    pub fn new(rules: Rules, seed_key: &[u32]) -> Self {
-        Self {
-            rules,
-            nodes: HashMap::new(),
-            iterations: 0,
-            rng: Mt::from_key(seed_key),
-        }
+fn seed_of(key: &[u32]) -> [u32; 2] {
+    let mut rng = Mt::from_key(key);
+    [rng.next_u32(), rng.next_u32()]
+}
+
+// Hands in a chunk, run by one thread, and chunks in a batch, which all play
+// against the strategy as it stood when the batch began.
+const CHUNK: u64 = 1_024;
+const BATCH: u64 = 64;
+
+/// One chunk's view of the training: the table as the batch found it, and the
+/// chunk's own updates to it.
+struct Learner<'a> {
+    rules: &'a Rules,
+    table: &'a Table,
+    /// A policy held fixed, and the pair that plays it: for a best response.
+    fixed: Option<(&'a Policy, u8)>,
+    updates: Table,
+}
+
+impl Learner<'_> {
+    fn strategy(&self, key: u64, open: &[Abstract]) -> [f64; KINDS] {
+        let regrets = self.table.get(key).map_or([0.0; KINDS], |n| n.regrets);
+        matched(&regrets, open)
     }
 
-    pub fn infosets(&self) -> usize {
-        self.nodes.len()
-    }
-
-    pub fn train(&mut self, iterations: u64) {
-        for _ in 0..iterations {
-            let traverser = (self.iterations % 4) as u8;
-            let hand = self.rules.deal(&mut self.rng);
-            self.traverse(hand, traverser);
-            self.iterations += 1;
-        }
-    }
-
-    /// The value of the hand to the traverser's pair, under the current strategy.
-    fn traverse(&mut self, mut hand: Hand, traverser: u8) -> f64 {
+    /// The value of the hand to the traverser's pair, under the strategy.
+    fn traverse(&mut self, mut hand: Hand, traverser: u8, rng: &mut Mt) -> f64 {
         loop {
             if hand.over() {
                 let value = self.rules.value(&hand);
@@ -403,23 +493,28 @@ impl Trainer {
                 self.rules.discard(&mut hand);
                 continue;
             }
-            let open = choices(&hand.game, hand.mus_rounds);
+            let open = choices(&hand.game, &hand.moves, hand.mus_rounds);
             if open.len() == 1 {
                 hand.step(open[0].action());
                 continue;
             }
             let seat = hand.game.current_player().expect("someone is to act");
             let key = key(&hand.game, &hand.moves, hand.mus_rounds);
-            let node = self.nodes.entry(key).or_default();
-            let strategy = matched(&node.regrets, &open);
+            if let Some((policy, pair)) = self.fixed
+                && pair_of(seat) == pair
+            {
+                let p = policy.play(key, &open);
+                hand.step(sample(&p, &open, rng).action());
+                continue;
+            }
+            let strategy = self.strategy(key, &open);
             if seat != traverser {
-                // The others play the current strategy, and it counts towards
-                // their average.
+                // The others play the strategy, and it counts towards their average.
+                let node = self.updates.entry(key);
                 for &a in &open {
-                    node.sums[a as usize] += strategy[a as usize];
+                    node.sums[a as usize] += strategy[a as usize] as f32;
                 }
-                let chosen = sample(&strategy, &open, &mut self.rng);
-                hand.step(chosen.action());
+                hand.step(sample(&strategy, &open, rng).action());
                 continue;
             }
             let mut values = [0.0; KINDS];
@@ -427,16 +522,152 @@ impl Trainer {
             for &a in &open {
                 let mut next = hand.clone();
                 next.step(a.action());
-                values[a as usize] = self.traverse(next, traverser);
+                values[a as usize] = self.traverse(next, traverser, rng);
                 mean += strategy[a as usize] * values[a as usize];
             }
-            let node = self.nodes.get_mut(&key).expect("the node was made above");
+            let node = self.updates.entry(key);
             for &a in &open {
-                let regret = &mut node.regrets[a as usize];
-                *regret = (*regret + values[a as usize] - mean).max(0.0);
+                node.regrets[a as usize] += (values[a as usize] - mean) as f32;
+                if self.fixed.is_some() {
+                    // A best response is read from the information sets it met.
+                    node.sums[a as usize] += strategy[a as usize] as f32;
+                }
             }
             return mean;
         }
+    }
+}
+
+/// A shard of the table and the chunks' updates to it, in order.
+type Merge<'a> = (&'a mut HashMap<u64, Node>, Vec<HashMap<u64, Node>>);
+
+/// Play hands `start` to `start + count` of the run seeded with `seed`, and add
+/// what they teach to `table`; `traverser` says which seat explores in each hand.
+#[allow(clippy::too_many_arguments)]
+fn learn(
+    rules: &Rules,
+    table: &mut Table,
+    fixed: Option<(&Policy, u8)>,
+    seed: [u32; 2],
+    start: u64,
+    count: u64,
+    threads: usize,
+    traverser: &(dyn Fn(u64) -> u8 + Sync),
+) {
+    let mut done = 0;
+    while done < count {
+        let batch = (count - done).min(CHUNK * BATCH);
+        let first = start + done;
+        let chunks: Vec<(u64, u64)> = (0..batch.div_ceil(CHUNK))
+            .map(|c| (first + c * CHUNK, CHUNK.min(batch - c * CHUNK)))
+            .collect();
+        let snapshot = &*table;
+        let mut results: Vec<(usize, Table)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..threads.max(1))
+                .map(|t| {
+                    let chunks = &chunks;
+                    scope.spawn(move || {
+                        let mut out = Vec::new();
+                        for (index, &(from, size)) in chunks.iter().enumerate() {
+                            if index % threads.max(1) != t {
+                                continue;
+                            }
+                            let mut learner = Learner {
+                                rules,
+                                table: snapshot,
+                                fixed,
+                                updates: Table::new(),
+                            };
+                            for number in from..from + size {
+                                let mut rng = generator(seed, number);
+                                let hand = rules.deal(&mut rng);
+                                learner.traverse(hand, traverser(number), &mut rng);
+                            }
+                            out.push((index, learner.updates));
+                        }
+                        out
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().expect("a training thread finishes"))
+                .collect()
+        });
+        results.sort_unstable_by_key(|(index, _)| *index);
+        // Each shard takes the chunks' updates to it in the order of the chunks,
+        // and the shards are shared out among the threads.
+        let mut by_shard: Vec<Vec<HashMap<u64, Node>>> = (0..SHARDS).map(|_| Vec::new()).collect();
+        for (_, updates) in results {
+            for (shard, part) in updates.shards.into_iter().enumerate() {
+                by_shard[shard].push(part);
+            }
+        }
+        let threads = threads.max(1);
+        let mut work: Vec<Vec<Merge>> = (0..threads).map(|_| Vec::new()).collect();
+        for (i, pair) in table.shards.iter_mut().zip(by_shard).enumerate() {
+            work[i % threads].push(pair);
+        }
+        std::thread::scope(|scope| {
+            for jobs in work {
+                scope.spawn(move || {
+                    for (shard, parts) in jobs {
+                        for part in parts {
+                            for (key, update) in part {
+                                let node = shard.entry(key).or_default();
+                                for a in 0..KINDS {
+                                    node.regrets[a] =
+                                        (node.regrets[a] + update.regrets[a]).max(0.0);
+                                    node.sums[a] += update.sums[a];
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        done += batch;
+    }
+}
+
+/// External-sampling Monte Carlo CFR on the abstract game.
+pub struct Trainer {
+    pub rules: Rules,
+    nodes: Table,
+    pub iterations: u64,
+    seed: [u32; 2],
+    pub threads: usize,
+}
+
+impl Trainer {
+    pub fn new(rules: Rules, seed_key: &[u32], threads: usize) -> Self {
+        Self {
+            rules,
+            nodes: Table::new(),
+            iterations: 0,
+            seed: seed_of(seed_key),
+            threads,
+        }
+    }
+
+    pub fn infosets(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Train for `iterations` more hands, the seats exploring in turn.
+    pub fn train(&mut self, iterations: u64) {
+        let traverser = |number: u64| (number % 4) as u8;
+        learn(
+            &self.rules,
+            &mut self.nodes,
+            None,
+            self.seed,
+            self.iterations,
+            iterations,
+            self.threads,
+            &traverser,
+        );
+        self.iterations += iterations;
     }
 
     /// The average strategy so far.
@@ -445,8 +676,8 @@ impl Trainer {
             .nodes
             .iter()
             .filter_map(|(&key, node)| {
-                let total: f64 = node.sums.iter().sum();
-                (total > 0.0).then(|| (key, node.sums.map(|s| (s / total) as f32)))
+                let total: f32 = node.sums.iter().sum();
+                (total > 0.0).then(|| (key, node.sums.map(|s| s / total)))
             })
             .collect();
         Policy { strategy }
@@ -464,6 +695,24 @@ fn sample(strategy: &[f64; KINDS], open: &[Abstract], rng: &mut Mt) -> Abstract 
     *open.last().expect("an action is open")
 }
 
+/// The best response read from what CFR against a fixed policy learned: at each
+/// information set, the action with the most regret. Against a policy held
+/// fixed, the best action is pure.
+fn response(nodes: &Table) -> Policy {
+    let strategy = nodes
+        .iter()
+        .filter_map(|(&key, node)| {
+            let best = (0..KINDS)
+                .filter(|&a| node.sums[a] > 0.0)
+                .max_by(|&a, &b| node.regrets[a].total_cmp(&node.regrets[b]))?;
+            let mut p = [0.0; KINDS];
+            p[best] = 1.0;
+            Some((key, p))
+        })
+        .collect();
+    Policy { strategy }
+}
+
 /// Estimate how much a pair could gain against `policy` by playing otherwise in
 /// the abstract game. A best response for each pair in turn is trained by CFR,
 /// `iterations` hands long, against the policy held fixed, and then plays `hands`
@@ -476,122 +725,80 @@ pub fn exploitability(
     iterations: u64,
     hands: u32,
     seed_key: &[u32],
+    threads: usize,
 ) -> [f64; 2] {
-    let mut rng = Mt::from_key(seed_key);
+    let seed = seed_of(seed_key);
     [0u8, 1].map(|pair| {
-        let mut responder = Responder {
+        let mut nodes = Table::new();
+        let traverser = move |number: u64| pair + 2 * (number % 2) as u8;
+        let trained = [seed[0], seed[1] ^ u32::from(pair) << 31];
+        learn(
             rules,
-            fixed: policy,
-            pair,
-            nodes: HashMap::new(),
-        };
-        for i in 0..iterations {
-            let traverser = pair + 2 * (i % 2) as u8;
-            let hand = rules.deal(&mut rng);
-            responder.traverse(hand, traverser, &mut rng);
-        }
-        let response = responder.policy();
-        let mut total = 0.0;
-        for _ in 0..hands {
-            let mut hand = rules.deal(&mut rng);
-            while !hand.over() {
-                if hand.game.phase == Phase::Discard {
-                    rules.discard(&mut hand);
-                    continue;
-                }
-                let open = choices(&hand.game, hand.mus_rounds);
-                let seat = hand.game.current_player().expect("someone is to act");
-                let key = key(&hand.game, &hand.moves, hand.mus_rounds);
-                let p = if pair_of(seat) == pair {
-                    response.play(key, &open)
-                } else {
-                    policy.play(key, &open)
-                };
-                hand.step(sample(&p, &open, &mut rng).action());
-            }
-            let value = rules.value(&hand);
-            total += if pair == 0 { value } else { 1.0 - value };
-        }
+            &mut nodes,
+            Some((policy, 1 - pair)),
+            trained,
+            0,
+            iterations,
+            threads,
+            &traverser,
+        );
+        let response = response(&nodes);
+        let played = [seed[0] ^ 0x5555_5555, seed[1] ^ u32::from(pair) << 31];
+        let total: f64 = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..threads.max(1))
+                .map(|t| {
+                    let (response, played) = (&response, played);
+                    scope.spawn(move || {
+                        let mut sum = 0.0;
+                        for number in (t as u64..u64::from(hands)).step_by(threads.max(1)) {
+                            let mut rng = generator(played, number);
+                            sum += play_hand(
+                                rules,
+                                &mut rng,
+                                |seat| {
+                                    if pair_of(seat) == pair {
+                                        response
+                                    } else {
+                                        policy
+                                    }
+                                },
+                                pair,
+                            );
+                        }
+                        sum
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("a thread finishes"))
+                .sum()
+        });
         total / f64::from(hands)
     })
 }
 
-/// CFR for one pair against a policy held fixed: a best response.
-struct Responder<'a> {
-    rules: &'a Rules,
-    fixed: &'a Policy,
+/// Play one hand with each seat's policy, and its value to `pair`.
+fn play_hand<'p>(
+    rules: &Rules,
+    rng: &mut Mt,
+    policy_of: impl Fn(u8) -> &'p Policy,
     pair: u8,
-    nodes: HashMap<u64, Node>,
-}
-
-impl Responder<'_> {
-    fn traverse(&mut self, mut hand: Hand, traverser: u8, rng: &mut Mt) -> f64 {
-        loop {
-            if hand.over() {
-                let value = self.rules.value(&hand);
-                return if self.pair == 0 { value } else { 1.0 - value };
-            }
-            if hand.game.phase == Phase::Discard {
-                self.rules.discard(&mut hand);
-                continue;
-            }
-            let open = choices(&hand.game, hand.mus_rounds);
-            if open.len() == 1 {
-                hand.step(open[0].action());
-                continue;
-            }
-            let seat = hand.game.current_player().expect("someone is to act");
-            let key = key(&hand.game, &hand.moves, hand.mus_rounds);
-            if pair_of(seat) != self.pair {
-                let p = self.fixed.play(key, &open);
-                hand.step(sample(&p, &open, rng).action());
-                continue;
-            }
-            let node = self.nodes.entry(key).or_default();
-            let strategy = matched(&node.regrets, &open);
-            if seat != traverser {
-                for &a in &open {
-                    node.sums[a as usize] += strategy[a as usize];
-                }
-                hand.step(sample(&strategy, &open, rng).action());
-                continue;
-            }
-            let mut values = [0.0; KINDS];
-            let mut mean = 0.0;
-            for &a in &open {
-                let mut next = hand.clone();
-                next.step(a.action());
-                values[a as usize] = self.traverse(next, traverser, rng);
-                mean += strategy[a as usize] * values[a as usize];
-            }
-            let node = self.nodes.get_mut(&key).expect("the node was made above");
-            for &a in &open {
-                node.sums[a as usize] += strategy[a as usize];
-                let regret = &mut node.regrets[a as usize];
-                *regret = (*regret + values[a as usize] - mean).max(0.0);
-            }
-            return mean;
+) -> f64 {
+    let mut hand = rules.deal(rng);
+    while !hand.over() {
+        if hand.game.phase == Phase::Discard {
+            rules.discard(&mut hand);
+            continue;
         }
+        let open = choices(&hand.game, &hand.moves, hand.mus_rounds);
+        let seat = hand.game.current_player().expect("someone is to act");
+        let key = key(&hand.game, &hand.moves, hand.mus_rounds);
+        let p = policy_of(seat).play(key, &open);
+        hand.step(sample(&p, &open, rng).action());
     }
-
-    /// The response as it ends up: at each information set, the action with the
-    /// most regret, its sum of counterfactual gains over its average. Against a
-    /// policy held fixed, the best action is pure.
-    fn policy(&self) -> Policy {
-        let strategy = self
-            .nodes
-            .iter()
-            .filter_map(|(&key, node)| {
-                let best = (0..KINDS)
-                    .filter(|&a| node.sums[a] > 0.0)
-                    .max_by(|&a, &b| node.regrets[a].total_cmp(&node.regrets[b]))?;
-                let mut p = [0.0; KINDS];
-                p[best] = 1.0;
-                Some((key, p))
-            })
-            .collect();
-        Policy { strategy }
-    }
+    let value = rules.value(&hand);
+    if pair == 0 { value } else { 1.0 - value }
 }
 
 /// What the seat to act would play from the policy, given what it sees: None if
@@ -607,7 +814,7 @@ pub fn decide(
     if game.phase == Phase::Discard {
         return None;
     }
-    let open = choices(game, mus_rounds);
+    let open = choices(game, moves, mus_rounds);
     if open.len() == 1 {
         return Some(open[0].action());
     }

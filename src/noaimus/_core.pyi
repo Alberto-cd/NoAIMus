@@ -106,7 +106,12 @@ def win_chance(
 
 class RawCfr:
     def __init__(
-        self, eight: bool, target: int, parameters: list[float], seed_key: list[int]
+        self,
+        eight: bool,
+        target: int,
+        parameters: list[float],
+        seed_key: list[int],
+        threads: int | None = None,
     ) -> None: ...
     def train(self, iterations: int) -> None: ...
     @property

@@ -439,17 +439,19 @@ struct RawCfr {
 #[pymethods]
 impl RawCfr {
     #[new]
+    #[pyo3(signature = (eight, target, parameters, seed_key, threads=None))]
     fn new(
         py: Python<'_>,
         eight: bool,
         target: u16,
         parameters: [f64; PARAMETERS],
         seed_key: Vec<u32>,
+        threads: Option<usize>,
     ) -> Self {
         let params = Params::from_values(&parameters);
         let rules = py.detach(|| crate::cfr::Rules::new(eight, target, params));
         Self {
-            trainer: crate::cfr::Trainer::new(rules, &seed_key),
+            trainer: crate::cfr::Trainer::new(rules, &seed_key, threads_or_all(threads)),
         }
     }
 
@@ -489,10 +491,22 @@ impl RawCfr {
         let trainer = &self.trainer;
         let [a, b] = py.detach(|| {
             let policy = trainer.policy();
-            crate::cfr::exploitability(&trainer.rules, &policy, iterations, hands, &seed_key)
+            crate::cfr::exploitability(
+                &trainer.rules,
+                &policy,
+                iterations,
+                hands,
+                &seed_key,
+                trainer.threads,
+            )
         });
         (a, b)
     }
+}
+
+/// The threads to use: as many as asked, or one per core.
+fn threads_or_all(threads: Option<usize>) -> usize {
+    threads.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
 /// A policy for the abstract hand of `cfr`.
@@ -540,7 +554,8 @@ impl RawPolicy {
         let policy = &self.policy;
         let [a, b] = py.detach(|| {
             let rules = crate::cfr::Rules::new(eight, target, params);
-            crate::cfr::exploitability(&rules, policy, iterations, hands, &seed_key)
+            let threads = threads_or_all(None);
+            crate::cfr::exploitability(&rules, policy, iterations, hands, &seed_key, threads)
         });
         (a, b)
     }

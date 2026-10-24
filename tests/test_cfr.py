@@ -16,7 +16,7 @@ from noaimus.training import CfrSettings, policy_path, train_cfr
 @pytest.fixture(scope="module")
 def trained() -> RawCfr:
     cfr = RawCfr(True, 40, list(astuple(TUNED_EXPERT)), [3])
-    cfr.train(60_000)
+    cfr.train(150_000)
     return cfr
 
 
@@ -37,11 +37,12 @@ def _play(policy: RawPolicy, seeds: range) -> list[CFRAgent]:
         agents += ours
         for seat, observation, action in actions:
             if seat % 2 == 0:
-                # The abstraction bets 2 stones and asks for mus once a hand.
+                # The abstraction bets 2 or 5 stones, and asks for mus in at
+                # most two rounds of a hand.
                 if isinstance(action, Envido):
-                    assert action.stones == 2
+                    assert action.stones in (2, 5)
                 if action == Mus():
-                    assert not observation.discards
+                    assert len(observation.discards) < 2
     return agents
 
 
@@ -72,6 +73,16 @@ def test_a_policy_is_saved_and_loaded(trained: RawCfr, tmp_path: Path) -> None:
     original = _play(policy, range(2))
     again = _play(loaded, range(2))
     assert [a.decided for a in original] == [a.decided for a in again]
+
+
+def test_training_is_the_same_on_any_number_of_threads(tmp_path: Path) -> None:
+    files = []
+    for threads in (1, 3):
+        cfr = RawCfr(True, 40, list(astuple(TUNED_EXPERT)), [5], threads)
+        cfr.train(5_000)
+        files.append(tmp_path / f"{threads}.policy")
+        cfr.policy().save(files[-1])
+    assert files[0].read_bytes() == files[1].read_bytes()
 
 
 def test_a_file_that_is_not_a_policy_is_refused(tmp_path: Path) -> None:
