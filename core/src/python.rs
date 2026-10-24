@@ -458,7 +458,10 @@ struct RawCfr {
 #[pymethods]
 impl RawCfr {
     #[new]
-    #[pyo3(signature = (eight, target, parameters, seed_key, threads=None))]
+    /// `abstraction` is "v1", "v2" or "full"; `exploit`, the share of hands in
+    /// which the explorer's opponents play as the expert.
+    #[pyo3(signature = (eight, target, parameters, seed_key, threads=None, abstraction="v2", exploit=0.0))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
         eight: bool,
@@ -466,12 +469,20 @@ impl RawCfr {
         parameters: [f64; PARAMETERS],
         seed_key: Vec<u32>,
         threads: Option<usize>,
-    ) -> Self {
-        let params = Params::from_values(&parameters);
-        let rules = py.detach(|| crate::cfr::Rules::new(eight, target, params));
-        Self {
-            trainer: crate::cfr::Trainer::new(rules, &seed_key, threads_or_all(threads)),
+        abstraction: &str,
+        exploit: f64,
+    ) -> PyResult<Self> {
+        let abstraction = crate::cfr::Abstraction::named(abstraction)
+            .ok_or_else(|| PyValueError::new_err("the abstraction is v1, v2 or full"))?;
+        if !(0.0..=1.0).contains(&exploit) {
+            return Err(PyValueError::new_err("exploit is a share, between 0 and 1"));
         }
+        let params = Params::from_values(&parameters);
+        let rules = py.detach(|| crate::cfr::Rules::new(eight, target, params, abstraction));
+        let threads = threads_or_all(threads);
+        Ok(Self {
+            trainer: crate::cfr::Trainer::new(rules, &seed_key, threads, exploit),
+        })
     }
 
     /// Train for `iterations` more hands.
@@ -556,6 +567,12 @@ impl RawPolicy {
         self.policy.strategy.len()
     }
 
+    /// The version of the abstraction the policy is for: "v1", "v2" or "full".
+    #[getter]
+    fn abstraction(&self) -> &'static str {
+        self.policy.abstraction.name()
+    }
+
     /// For each pair, the chance of winning of a best response to this policy,
     /// under the rules and expert given; see `cfr::exploitability`.
     #[allow(clippy::too_many_arguments)]
@@ -572,7 +589,7 @@ impl RawPolicy {
         let params = Params::from_values(&parameters);
         let policy = &self.policy;
         let [a, b] = py.detach(|| {
-            let rules = crate::cfr::Rules::new(eight, target, params);
+            let rules = crate::cfr::Rules::new(eight, target, params, policy.abstraction);
             let threads = threads_or_all(None);
             crate::cfr::exploitability(&rules, policy, iterations, hands, &seed_key, threads)
         });

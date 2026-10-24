@@ -7,7 +7,7 @@
 //! of the current round for its information sets, so a game in a search is
 //! stepped through `Players`, which keeps them.
 
-use crate::cfr::{self, Abstract, Policy};
+use crate::cfr::{self, Policy};
 use crate::expert::{Expert, Params, policy};
 use crate::game::{Action, Game, IllegalAction, Phase};
 use crate::mt::Mt;
@@ -45,9 +45,10 @@ impl<'a> Blueprint<'a> {
         if let Blueprint::Cfr { policy, .. } = *self
             && game.phase != Phase::Discard
         {
-            let open = cfr::choices(game, moves, mus_rounds);
-            let key = cfr::key(game, moves, mus_rounds);
-            if let (Some(p), Some(kind)) = (policy.get(key, &open), Abstract::of(action)) {
+            let abstraction = policy.abstraction;
+            let open = cfr::choices(abstraction, game, moves, mus_rounds);
+            let key = cfr::key(abstraction, game, moves, mus_rounds);
+            if let (Some(p), Some(kind)) = (policy.get(key, &open), abstraction.of(action)) {
                 let p = if open.contains(&kind) {
                     p[kind as usize]
                 } else {

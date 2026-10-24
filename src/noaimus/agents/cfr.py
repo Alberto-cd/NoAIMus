@@ -13,19 +13,26 @@ from noaimus.core import decode, position
 from noaimus.engine import Action
 from noaimus.env import Agent, Observation
 
-# The policy of the run described in docs/STRATEGIES.md.
-POLICY = Path(__file__).parent / "data" / "cfr.policy"
+_DATA = Path(__file__).parent / "data"
+
+# The policies of the runs described in docs/STRATEGIES.md, by name. Each file
+# says which version of the abstraction it is for.
+POLICIES = {
+    "v1": _DATA / "cfr-v1.policy",
+    "v2": _DATA / "cfr-v2.policy",
+}
+
+# The policy `cfr` plays.
+POLICY = POLICIES["v2"]
 
 
 class CFRAgent(Agent):
     """Plays a policy that CFR found for an abstraction of one hand.
 
-    In the abstraction, the mus is asked for at most once a hand, every bet is
-    of 2 stones and is raised at most once, and the cards are thrown as the
-    expert throws them. So it never asks for mus a second time in a hand, never
-    bets other sizes and discards as `expert`, the fallback, would; it also falls
-    back on the expert wherever the policy never met what it sees. It draws its
-    mixed choices from its seed.
+    It plays only the choices of the policy's abstraction: so many mus rounds,
+    so many bet sizes and raises, and the cards thrown as the expert throws
+    them, as `fallback` would. It also falls back on the expert wherever the
+    policy never met what it sees. It draws its mixed choices from its seed.
     """
 
     def __init__(

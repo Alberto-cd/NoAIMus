@@ -114,6 +114,8 @@ class RawCfr:
         parameters: list[float],
         seed_key: list[int],
         threads: int | None = None,
+        abstraction: str = "v2",
+        exploit: float = 0.0,
     ) -> None: ...
     def train(self, iterations: int) -> None: ...
     @property
@@ -131,6 +133,8 @@ class RawPolicy:
     def save(self, path: str | os.PathLike[str]) -> None: ...
     @property
     def infosets(self) -> int: ...
+    @property
+    def abstraction(self) -> str: ...
     def exploitability(
         self,
         eight: bool,

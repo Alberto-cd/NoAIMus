@@ -7,6 +7,7 @@ import pytest
 
 from noaimus._core import RawCfr, RawPolicy
 from noaimus.agents import AGENTS, PARAMETRISED, TUNED_EXPERT, CFRAgent
+from noaimus.agents.cfr import POLICIES
 from noaimus.engine import Envido, Mus
 from noaimus.env import Environment
 from noaimus.runner.runs import EvaluationSettings, load_run
@@ -121,3 +122,68 @@ def test_a_run_logs_exploitability_checkpoints_and_evaluations(tmp_path: Path) -
     # A checkpoint plays again from its log, as the dashboard plays it.
     agent = PARAMETRISED["cfr"](run.checkpoints[-1].params)(0)
     assert isinstance(agent, CFRAgent)
+
+
+def test_every_version_of_the_abstraction_is_kept_and_played() -> None:
+    # The checked-in policies load as the version they were trained for, and
+    # find what a seat sees in real games: had a version's keys changed, its
+    # policy would fall back on the expert nearly every time.
+    for version, path in POLICIES.items():
+        policy = RawPolicy.load(path)
+        assert policy.abstraction == version
+        agents = _play(policy, range(3)) if version != "v1" else _play_v1(policy)
+        decided = sum(a.decided["policy"] for a in agents)
+        fallback = sum(a.decided["fallback"] for a in agents)
+        assert fallback <= 0.05 * (decided + fallback)
+
+
+def _play_v1(policy: RawPolicy) -> list[CFRAgent]:
+    """Like `_play`, for version 1, which bets 2 stones and asks for mus once."""
+    agents = []
+    for seed in range(3):
+        env = Environment(seed=seed)
+        ours = [CFRAgent(policy, seed), CFRAgent(policy, seed + 1)]
+        seats = [ours[0], AGENTS["tuned-expert"](0), ours[1], AGENTS["tuned-expert"](1)]
+        while env.current_player is not None:
+            observation = env.observation()
+            action = seats[observation.seat].act(observation)
+            if observation.seat % 2 == 0:
+                if isinstance(action, Envido):
+                    assert action.stones == 2
+                if action == Mus():
+                    assert not observation.discards
+            env.step(action)
+        agents += ours
+    return agents
+
+
+@pytest.mark.parametrize("version", ["v1", "v2", "full"])
+def test_each_version_trains_and_keeps_its_version(
+    version: str, tmp_path: Path
+) -> None:
+    cfr = RawCfr(True, 40, list(astuple(TUNED_EXPERT)), [2], abstraction=version)
+    cfr.train(3_000)
+    path = tmp_path / f"{version}.policy"
+    cfr.policy().save(path)
+    assert RawPolicy.load(path).abstraction == version
+
+
+def test_an_unknown_version_is_refused() -> None:
+    with pytest.raises(ValueError, match="v1, v2 or full"):
+        RawCfr(True, 40, list(astuple(TUNED_EXPERT)), [2], abstraction="v9")
+
+
+def test_a_restricted_response_learns_otherwise_and_repeats(tmp_path: Path) -> None:
+    def train(exploit: float, threads: int) -> bytes:
+        cfr = RawCfr(
+            True, 40, list(astuple(TUNED_EXPERT)), [6], threads, exploit=exploit
+        )
+        cfr.train(4_000)
+        path = tmp_path / f"{exploit}-{threads}.policy"
+        cfr.policy().save(path)
+        return path.read_bytes()
+
+    plain = train(0.0, 2)
+    restricted = train(0.5, 2)
+    assert restricted != plain
+    assert train(0.5, 3) == restricted

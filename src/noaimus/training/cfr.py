@@ -14,6 +14,9 @@ from noaimus.core import seed_key
 from noaimus.engine import GameConfig, Kings
 from noaimus.runner.runs import EvaluationSettings, RunLog, Stats
 
+# The versions of the abstraction, as docs/STRATEGIES.md describes them.
+ABSTRACTIONS = ("v1", "v2", "full")
+
 
 @dataclass(frozen=True, slots=True)
 class CfrSettings:
@@ -29,12 +32,22 @@ class CfrSettings:
     # for this many hands and plays this many against it.
     response: int = 400_000
     response_hands: int = 40_000
+    # The version of the abstraction: "v1", "v2" or "full".
+    abstraction: str = "v2"
+    # The share of hands in which the exploring seat's opponents play as the
+    # expert instead: a restricted Nash response, which learns to beat the
+    # expert while staying hard to exploit. 0 is plain CFR.
+    exploit: float = 0.0
 
     def __post_init__(self) -> None:
         if min(self.iterations, self.checkpoint_every, self.evaluate_every) < 1:
             raise ValueError("a run trains, and checkpoints, at least once")
         if min(self.response, self.response_hands) < 1:
             raise ValueError("a best response trains and plays at least one hand")
+        if self.abstraction not in ABSTRACTIONS:
+            raise ValueError("the abstraction is one of " + ", ".join(ABSTRACTIONS))
+        if not 0 <= self.exploit <= 1:
+            raise ValueError("exploit is a share, between 0 and 1")
 
 
 def policy_path(log: Path, step: int) -> Path:
@@ -71,6 +84,8 @@ def train_cfr(
             config.target,
             list(astuple(TUNED_EXPERT)),
             seed_key(seed),
+            abstraction=settings.abstraction,
+            exploit=settings.exploit,
         )
         checkpoints = 0
         last = path

@@ -16,7 +16,7 @@ from noaimus.agents.baselines import (
     exponential,
     uniform,
 )
-from noaimus.agents.cfr import POLICY, CFRAgent
+from noaimus.agents.cfr import POLICIES, CFRAgent
 from noaimus.agents.determinised import DeterminisedAgent
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
@@ -27,9 +27,9 @@ from noaimus.env import Agent
 
 
 @cache
-def _policy() -> RawPolicy:
-    """The checked-in CFR policy, loaded once for all the agents that use it."""
-    return RawPolicy.load(POLICY)
+def _policy(version: str = "v2") -> RawPolicy:
+    """A checked-in CFR policy, loaded once for all the agents that use it."""
+    return RawPolicy.load(POLICIES[version])
 
 
 # The agents that can be chosen by name. Each is built from a seed, which the
@@ -42,12 +42,27 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "expert": lambda seed: ExpertAgent(),
     "tuned-expert": lambda seed: ExpertAgent(TUNED_EXPERT, seed),
     "determinised": lambda seed: DeterminisedAgent(seed),
+    # The determinised agent as it was developed: first with every deal that fits
+    # the declarations as likely, then with deals weighed by the others' moves,
+    # both playing the best average.
+    "determinised-uniform": lambda seed: DeterminisedAgent(
+        seed, slip=None, confidence=None
+    ),
+    "determinised-weighed": lambda seed: DeterminisedAgent(seed, confidence=None),
     "determinised-game": lambda seed: DeterminisedAgent(seed, objective="game"),
     "determinised-chance": lambda seed: DeterminisedAgent(seed, objective="chance"),
     "ismcts": lambda seed: ISMCTSAgent(seed),
     "ismcts-game": lambda seed: ISMCTSAgent(seed, objective="game"),
     "ismcts-chance": lambda seed: ISMCTSAgent(seed, objective="chance"),
-    "cfr": lambda seed: CFRAgent(seed=seed),
+    # ISMCTS as it was developed, playing the action it tried most.
+    "ismcts-unanchored": lambda seed: ISMCTSAgent(seed, confidence=None),
+    "ismcts-chance-unanchored": lambda seed: ISMCTSAgent(
+        seed, objective="chance", confidence=None
+    ),
+    "cfr": lambda seed: CFRAgent(_policy(), seed),
+    # The CFR policies by the version of their abstraction.
+    "cfr-v1": lambda seed: CFRAgent(_policy("v1"), seed),
+    "cfr-v2": lambda seed: CFRAgent(_policy("v2"), seed),
     "determinised-cfr": lambda seed: DeterminisedAgent(
         seed, objective="chance", blueprint=_policy()
     ),

@@ -41,6 +41,7 @@ class DeterminisedAgent(Agent):
     action that does best only if it beats that one by more than `confidence`
     standard errors, the two compared deal by deal. Picking the best of noisy
     averages otherwise favours the actions whose outcomes vary most, like órdago.
+    With no `confidence`, it plays the best on average.
 
     It assumes everyone, itself included, plays as the expert after this
     decision, so it cannot plan a bluff.
@@ -60,7 +61,7 @@ class DeterminisedAgent(Agent):
         rollout: ExpertParameters = TUNED_EXPERT,
         bets: Sequence[int] = (2, 5),
         slip: float | None = 0.1,
-        confidence: float = 2.0,
+        confidence: float | None = 2.0,
         blueprint: RawPolicy | None = None,
     ) -> None:
         if worlds < 1:
@@ -105,6 +106,8 @@ class DeterminisedAgent(Agent):
         )
         # The first of the best, in the engine's order of the legal actions.
         best = int(np.argmax(values.mean(axis=0)))
+        if self.confidence is None:
+            return options[best]
         gain = values[:, best] - values[:, options.index(usual)]
         if len(gain) < 2:
             return usual

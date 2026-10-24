@@ -23,6 +23,7 @@ from noaimus.runner.results import load_tournament, save_tournament
 from noaimus.runner.runs import REFERENCE, EvaluationSettings, Stats, Trial
 from noaimus.runner.tournament import Team, play_tournament
 from noaimus.training import (
+    ABSTRACTIONS,
     FITNESS,
     SELF,
     CfrSettings,
@@ -180,6 +181,19 @@ def main(argv: Sequence[str] | None = None) -> None:
         solving.add_argument(
             flag, type=int, default=value, help=f"{text} (default: %(default)s)"
         )
+    solving.add_argument(
+        "--abstraction",
+        choices=ABSTRACTIONS,
+        default=cfr.abstraction,
+        help="the version of the abstraction (default: %(default)s)",
+    )
+    solving.add_argument(
+        "--exploit",
+        type=float,
+        default=cfr.exploit,
+        help="the share of hands in which the opponents play as tuned-expert, "
+        "for a policy that also beats it (default: %(default)s, plain CFR)",
+    )
     for command in (tuning, solving):
         command.add_argument(
             "--evaluation-opponents",
@@ -362,6 +376,8 @@ def solve(
             evaluate_every=args.evaluate_every,
             response=args.response,
             response_hands=args.response_hands,
+            abstraction=args.abstraction,
+            exploit=args.exploit,
         )
         evaluation = EvaluationSettings(
             opponents=tuple(dict.fromkeys(args.evaluation_opponents)),

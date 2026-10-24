@@ -34,6 +34,7 @@ class ISMCTSAgent(Agent):
     most has a mean better than that one's by more than `confidence` standard
     errors: picking the best of noisy averages, at the root and at each of its
     own decisions below, otherwise favours the lines whose outcomes vary most.
+    With no `confidence`, it plays the action it tried most.
 
     It searches for `seconds` per decision, or `iterations` iterations if no time
     is given, and bets only the sizes in `bets`, besides órdago.
@@ -55,7 +56,7 @@ class ISMCTSAgent(Agent):
         bets: Sequence[int] = (2, 5),
         slip: float | None = 0.1,
         exploration: float = 0.7,
-        confidence: float = 2.0,
+        confidence: float | None = 2.0,
         blueprint: RawPolicy | None = None,
     ) -> None:
         if iterations < 1:
@@ -97,6 +98,8 @@ class ISMCTSAgent(Agent):
         )
         # The action tried most, the better on average if two were tried as often.
         code, visits, mean, variance = max(tried, key=lambda t: (t[1], t[2]))
+        if self.confidence is None:
+            return decode(code)
         found = {t[0]: t for t in tried}.get(encode(usual))
         if found is None or code == found[0]:
             return decode(code)

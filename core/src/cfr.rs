@@ -61,13 +61,6 @@ const ALL: [Abstract; KINDS] = [
     Abstract::NoQuiero,
 ];
 
-// The mus is asked for in at most this many rounds; in the next the hand is cut.
-const MUS_ROUNDS: usize = 2;
-// A lance sees at most this many bets: one, and one raise.
-const BETS: usize = 2;
-// What a policy file starts with, for this version of the abstraction.
-const MAGIC: &[u8; 12] = b"NOAIMUS-CFR2";
-
 impl Abstract {
     pub fn action(self) -> Action {
         match self {
@@ -82,13 +75,90 @@ impl Abstract {
         }
     }
 
-    /// What a real action counts as in a lance's history: a bet of 2 or 3 stones
-    /// is a bet, a larger one a big bet. A discard is no choice of the abstraction.
-    pub fn of(action: Action) -> Option<Self> {
+    fn bets(self) -> bool {
+        matches!(self, Abstract::Bet | Abstract::BigBet | Abstract::Ordago)
+    }
+}
+
+/// The versions of the abstraction. Every one stays playable: a policy file
+/// says which it was made for. docs/STRATEGIES.md describes them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Abstraction {
+    /// One mus round; bets of 2, raised once; 8 strength bands; the lance's whole
+    /// sequence of moves and what earlier lances left in the pot.
+    V1,
+    /// Two mus rounds; bets of 2 and 5, raised once; 16 strength bands in grande
+    /// and chica; the lance's bets, the partner's move and which pair cut the mus.
+    V2,
+    /// Version 2, with what earlier lances left in the pot and which pairs bet in
+    /// them, which version 2 leaves out to stay small.
+    Full,
+}
+
+// The abstract actions as a version 1 policy file stores them, in its order.
+const V1_STORED: [Abstract; 7] = [
+    Abstract::Mus,
+    Abstract::NoMus,
+    Abstract::Paso,
+    Abstract::Bet,
+    Abstract::Ordago,
+    Abstract::Quiero,
+    Abstract::NoQuiero,
+];
+
+impl Abstraction {
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "v1" => Some(Abstraction::V1),
+            "v2" => Some(Abstraction::V2),
+            "full" => Some(Abstraction::Full),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Abstraction::V1 => "v1",
+            Abstraction::V2 => "v2",
+            Abstraction::Full => "full",
+        }
+    }
+
+    /// What a policy file for this version starts with.
+    fn magic(self) -> &'static [u8; 12] {
+        match self {
+            Abstraction::V1 => b"NOAIMUS-CFR1",
+            Abstraction::V2 => b"NOAIMUS-CFR2",
+            Abstraction::Full => b"NOAIMUS-CFR3",
+        }
+    }
+
+    /// The abstract actions a policy file stores, in its order.
+    fn stored(self) -> &'static [Abstract] {
+        match self {
+            Abstraction::V1 => &V1_STORED,
+            _ => &ALL,
+        }
+    }
+
+    /// The mus is asked for in at most this many rounds; in the next the hand is
+    /// cut.
+    fn mus_rounds(self) -> usize {
+        match self {
+            Abstraction::V1 => 1,
+            _ => 2,
+        }
+    }
+
+    /// What a real action counts as in a lance's history. In version 1 every bet
+    /// is a bet; later, a bet of 2 or 3 stones is a bet and a larger one a big
+    /// bet. A discard is no choice of the abstraction.
+    pub fn of(self, action: Action) -> Option<Abstract> {
         Some(match action {
             Action::Mus => Abstract::Mus,
             Action::NoMus => Abstract::NoMus,
             Action::Paso => Abstract::Paso,
+            Action::Envido(_) if self == Abstraction::V1 => Abstract::Bet,
             Action::Envido(n) if n < 4 => Abstract::Bet,
             Action::Envido(_) => Abstract::BigBet,
             Action::Ordago => Abstract::Ordago,
@@ -98,29 +168,48 @@ impl Abstract {
         })
     }
 
-    fn bets(self) -> bool {
-        matches!(self, Abstract::Bet | Abstract::BigBet | Abstract::Ordago)
+    /// Whether a bet can still be made or raised in the lance under way: one bet
+    /// and one raise at most.
+    fn raising(self, game: &Game, moves: &[Move]) -> bool {
+        let Some(bet) = game.bet else {
+            return true;
+        };
+        if bet.ordago {
+            return false;
+        }
+        match self {
+            // From a stake of 4, no more envidos.
+            Abstraction::V1 => bet.stake < 4,
+            _ => {
+                let bets = moves
+                    .iter()
+                    .filter(|m| m.2.is_some() && m.2 == game.lance)
+                    .filter(|m| matches!(self.of(m.1), Some(Abstract::Bet | Abstract::BigBet)))
+                    .count();
+                bets < 2
+            }
+        }
     }
-}
-
-/// The bets made in the lance under way, in the moves of the round.
-fn bets_in(game: &Game, moves: &[Move]) -> usize {
-    moves
-        .iter()
-        .filter(|m| m.2.is_some() && m.2 == game.lance)
-        .filter(|m| matches!(Abstract::of(m.1), Some(Abstract::Bet | Abstract::BigBet)))
-        .count()
 }
 
 /// The abstract actions open to the player to act, from the moves of the round
 /// and how many mus rounds went before it.
-pub fn choices(game: &Game, moves: &[Move], mus_rounds: usize) -> Vec<Abstract> {
+pub fn choices(
+    abstraction: Abstraction,
+    game: &Game,
+    moves: &[Move],
+    mus_rounds: usize,
+) -> Vec<Abstract> {
     match game.phase {
-        Phase::Mus if mus_rounds < MUS_ROUNDS => vec![Abstract::Mus, Abstract::NoMus],
+        Phase::Mus if mus_rounds < abstraction.mus_rounds() => {
+            vec![Abstract::Mus, Abstract::NoMus]
+        }
         Phase::Mus => vec![Abstract::NoMus],
         Phase::Betting => {
-            let raising = game.bet.is_none_or(|b| !b.ordago) && bets_in(game, moves) < BETS;
-            ALL.iter()
+            let raising = abstraction.raising(game, moves);
+            abstraction
+                .stored()
+                .iter()
                 .copied()
                 .filter(|a| match a {
                     Abstract::Bet | Abstract::BigBet => raising && game.is_legal(a.action()),
@@ -142,7 +231,7 @@ fn band(need: u16) -> u64 {
 }
 
 /// The information set of the seat to act, from the moves of the current round.
-pub fn key(game: &Game, moves: &[Move], mus_rounds: usize) -> u64 {
+pub fn key(abstraction: Abstraction, game: &Game, moves: &[Move], mus_rounds: usize) -> u64 {
     let seat = game.current_player().expect("someone is to act");
     let eight = game.config.eight;
     let target = game.config.target;
@@ -153,78 +242,122 @@ pub fn key(game: &Game, moves: &[Move], mus_rounds: usize) -> u64 {
     let base = position << 1 | score << 3;
     // Whose move it was, as the seat sees it: its pair's (0) or the others' (1).
     let side = |mover: u8| u64::from(pair_of(mover) != pair_of(seat));
-    match game.phase {
-        Phase::Mus => {
-            let share = TIE_SHARES[position as usize];
-            let worth = tables(eight).worth(held.as_slice(), share).floor().min(9.0) as u64;
-            let asked = moves.iter().filter(|m| m.1 == Action::Mus).count() as u64;
-            base | worth << 7 | asked << 11 | (mus_rounds.min(MUS_ROUNDS) as u64) << 14
-        }
-        _ => {
-            let lance = game.lance.expect("a lance is on");
-            let odds = tables(eight).odds(lance, held.as_slice());
-            // Grande and chica are told apart by finer bands: every hand plays them.
-            let bands = if matches!(lance, Lance::Grande | Lance::Chica) {
-                16.0
-            } else {
-                8.0
-            };
-            let strength = ((odds.win + odds.tie / 2.0) * bands)
-                .floor()
-                .min(bands - 1.0) as u64;
-            let declared = match lance {
-                Lance::Pares => game.pares_declared,
-                Lance::Juego => game.juego_declared,
-                _ => None,
-            };
-            // Who else takes part: the partner, the next seat and the one before.
-            let pattern = declared.map_or(7, |d| {
-                [2, 1, 3].iter().enumerate().fold(0, |m, (i, &off)| {
-                    m | u64::from(d[((seat + off) % 4) as usize]) << i
-                })
-            });
-            let mut cut = 0u64;
-            // The lance's moves, as what they leave: up to two bets, each its kind
-            // and its pair's side, and what the partner did in the lance.
-            let mut bets = 0u64;
-            let mut count = 0u64;
-            let mut partner = 0u64;
-            for &(mover, action, at) in moves {
-                let Some(kind) = Abstract::of(action) else {
-                    continue;
-                };
-                if kind == Abstract::NoMus {
-                    cut = side(mover);
-                }
-                if at != Some(lance) {
-                    continue;
-                }
-                if kind.bets() && count < 2 {
-                    let size = match kind {
-                        Abstract::Bet => 1,
-                        Abstract::BigBet => 2,
-                        _ => 3,
-                    };
-                    bets |= (size * 2 + side(mover)) << (3 * count);
-                    count += 1;
-                }
-                if mover != seat && pair_of(mover) == pair_of(seat) {
-                    partner = match kind {
-                        Abstract::Paso => 1,
-                        Abstract::NoQuiero => 2,
-                        _ => 3,
-                    };
-                }
+    if game.phase == Phase::Mus {
+        let share = TIE_SHARES[position as usize];
+        let worth = tables(eight).worth(held.as_slice(), share).floor().min(9.0) as u64;
+        let asked = moves.iter().filter(|m| m.1 == Action::Mus).count() as u64;
+        let rounds = mus_rounds.min(abstraction.mus_rounds()) as u64;
+        return base | worth << 7 | asked << 11 | rounds << 14;
+    }
+    let lance = game.lance.expect("a lance is on");
+    let odds = tables(eight).odds(lance, held.as_slice());
+    // From version 2, grande and chica are told apart by finer bands: every hand
+    // plays them.
+    let bands = if abstraction != Abstraction::V1 && matches!(lance, Lance::Grande | Lance::Chica) {
+        16.0
+    } else {
+        8.0
+    };
+    let strength = ((odds.win + odds.tie / 2.0) * bands)
+        .floor()
+        .min(bands - 1.0) as u64;
+    let declared = match lance {
+        Lance::Pares => game.pares_declared,
+        Lance::Juego => game.juego_declared,
+        _ => None,
+    };
+    // Who else takes part: the partner, the next seat and the one before.
+    let pattern = declared.map_or(7, |d| {
+        [2, 1, 3].iter().enumerate().fold(0, |m, (i, &off)| {
+            m | u64::from(d[((seat + off) % 4) as usize]) << i
+        })
+    });
+    let pot: u16 = game.pots.iter().flatten().sum();
+    let pot = match pot {
+        0..=1 => 0,
+        2..=4 => 1,
+        _ => 2,
+    };
+    if abstraction == Abstraction::V1 {
+        // The lance's whole sequence: each move its kind, as version 1 numbered
+        // them, and its pair's side.
+        let mut sequence = 0u64;
+        let mut length = 0u64;
+        for &(mover, action, at) in moves {
+            if at != Some(lance) {
+                continue;
             }
-            1 | base
-                | (lance as u64) << 7
-                | strength << 10
-                | pattern << 14
-                | cut << 17
-                | count << 18
-                | bets << 20
-                | partner << 26
+            let Some(kind) = abstraction.of(action) else {
+                continue;
+            };
+            let number = V1_STORED
+                .iter()
+                .position(|&k| k == kind)
+                .expect("a v1 kind") as u64;
+            if length < 7 {
+                sequence |= (number * 2 + side(mover)) << (4 * length);
+            }
+            length += 1;
         }
+        return 1
+            | base
+            | (lance as u64) << 7
+            | strength << 10
+            | pattern << 13
+            | pot << 16
+            | length.min(7) << 18
+            | sequence << 21;
+    }
+    let mut earlier = 0u64;
+    let mut cut = 0u64;
+    // The lance's moves, as what they leave: up to two bets, each its kind and
+    // its pair's side, and what the partner did in the lance.
+    let mut bets = 0u64;
+    let mut count = 0u64;
+    let mut partner = 0u64;
+    for &(mover, action, at) in moves {
+        let Some(kind) = abstraction.of(action) else {
+            continue;
+        };
+        if kind == Abstract::NoMus {
+            cut = side(mover);
+        }
+        if at.is_some() && at != Some(lance) && kind.bets() {
+            // Which pairs bet in earlier lances: bit 0 its own, bit 1 the others.
+            earlier |= 1 << side(mover);
+        }
+        if at != Some(lance) {
+            continue;
+        }
+        if kind.bets() && count < 2 {
+            let size = match kind {
+                Abstract::Bet => 1,
+                Abstract::BigBet => 2,
+                _ => 3,
+            };
+            bets |= (size * 2 + side(mover)) << (3 * count);
+            count += 1;
+        }
+        if mover != seat && pair_of(mover) == pair_of(seat) {
+            partner = match kind {
+                Abstract::Paso => 1,
+                Abstract::NoQuiero => 2,
+                _ => 3,
+            };
+        }
+    }
+    let key = 1
+        | base
+        | (lance as u64) << 7
+        | strength << 10
+        | pattern << 14
+        | cut << 17
+        | count << 18
+        | bets << 20
+        | partner << 26;
+    match abstraction {
+        Abstraction::Full => key | pot << 28 | earlier << 30,
+        _ => key,
     }
 }
 
@@ -295,8 +428,9 @@ impl Table {
 
 /// A strategy for the abstract game: by information set, the probability of each
 /// abstract action. Information sets it has never met are played evenly.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Policy {
+    pub abstraction: Abstraction,
     pub strategy: HashMap<u64, [f32; KINDS]>,
 }
 
@@ -321,17 +455,23 @@ impl Policy {
             .unwrap_or_else(|| matched(&[0.0; KINDS], open))
     }
 
-    /// Write the policy: a count, then per information set its key and the
-    /// probability of each abstract action, rounded to 1/255.
+    /// Write the policy: what its version starts with, a count, then per
+    /// information set its key and the probability of each abstract action the
+    /// version has, in its order, rounded to 1/255.
     pub fn save(&self, out: &mut impl Write) -> std::io::Result<()> {
         let mut keys: Vec<&u64> = self.strategy.keys().collect();
         keys.sort_unstable();
-        out.write_all(MAGIC)?;
+        out.write_all(self.abstraction.magic())?;
         out.write_all(&(keys.len() as u64).to_le_bytes())?;
         for key in keys {
             out.write_all(&key.to_le_bytes())?;
             let p = self.strategy[key];
-            let bytes: Vec<u8> = p.iter().map(|&x| (x * 255.0).round() as u8).collect();
+            let bytes: Vec<u8> = self
+                .abstraction
+                .stored()
+                .iter()
+                .map(|&a| (p[a as usize] * 255.0).round() as u8)
+                .collect();
             out.write_all(&bytes)?;
         }
         Ok(())
@@ -341,20 +481,29 @@ impl Policy {
         let invalid = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
         let mut magic = [0u8; 12];
         input.read_exact(&mut magic)?;
-        if &magic != MAGIC {
-            return Err(invalid("not a CFR policy"));
-        }
+        let abstraction = [Abstraction::V1, Abstraction::V2, Abstraction::Full]
+            .into_iter()
+            .find(|a| a.magic() == &magic)
+            .ok_or_else(|| invalid("not a CFR policy"))?;
+        let stored = abstraction.stored();
         let mut count = [0u8; 8];
         input.read_exact(&mut count)?;
         let mut strategy = HashMap::new();
         for _ in 0..u64::from_le_bytes(count) {
             let mut key = [0u8; 8];
             input.read_exact(&mut key)?;
-            let mut p = [0u8; KINDS];
-            input.read_exact(&mut p)?;
-            strategy.insert(u64::from_le_bytes(key), p.map(|b| f32::from(b) / 255.0));
+            let mut bytes = vec![0u8; stored.len()];
+            input.read_exact(&mut bytes)?;
+            let mut p = [0.0f32; KINDS];
+            for (&a, &b) in stored.iter().zip(&bytes) {
+                p[a as usize] = f32::from(b) / 255.0;
+            }
+            strategy.insert(u64::from_le_bytes(key), p);
         }
-        Ok(Self { strategy })
+        Ok(Self {
+            abstraction,
+            strategy,
+        })
     }
 }
 
@@ -395,15 +544,17 @@ pub struct Rules {
     /// The expert whose discards the abstraction plays, and whose table of
     /// winning chances scores the hands.
     pub params: Params,
+    pub abstraction: Abstraction,
     table: &'static WinTable,
 }
 
 impl Rules {
-    pub fn new(eight: bool, target: u16, params: Params) -> Self {
+    pub fn new(eight: bool, target: u16, params: Params, abstraction: Abstraction) -> Self {
         Self {
             eight,
             target,
             params,
+            abstraction,
             table: win_table(eight, target, &params),
         }
     }
@@ -478,8 +629,10 @@ impl Learner<'_> {
         matched(&regrets, open)
     }
 
-    /// The value of the hand to the traverser's pair, under the strategy.
-    fn traverse(&mut self, mut hand: Hand, traverser: u8, rng: &mut Mt) -> f64 {
+    /// The value of the hand to the traverser's pair, under the strategy. The
+    /// pair `expert`, if any, plays as the expert instead, bluffs included.
+    fn traverse(&mut self, mut hand: Hand, traverser: u8, expert: Option<u8>, rng: &mut Mt) -> f64 {
+        let abstraction = self.rules.abstraction;
         loop {
             if hand.over() {
                 let value = self.rules.value(&hand);
@@ -493,13 +646,21 @@ impl Learner<'_> {
                 self.rules.discard(&mut hand);
                 continue;
             }
-            let open = choices(&hand.game, &hand.moves, hand.mus_rounds);
+            let seat = hand.game.current_player().expect("someone is to act");
+            if expert == Some(pair_of(seat)) {
+                // The expert plays the real game, choices the abstraction lacks
+                // included.
+                let (action, bluff) = policy(&self.rules.params, &hand.game);
+                let bluffs = bluff > 0.0 && rng.random() < bluff;
+                hand.step(if bluffs { Action::Envido(2) } else { action });
+                continue;
+            }
+            let open = choices(abstraction, &hand.game, &hand.moves, hand.mus_rounds);
             if open.len() == 1 {
                 hand.step(open[0].action());
                 continue;
             }
-            let seat = hand.game.current_player().expect("someone is to act");
-            let key = key(&hand.game, &hand.moves, hand.mus_rounds);
+            let key = key(abstraction, &hand.game, &hand.moves, hand.mus_rounds);
             if let Some((policy, pair)) = self.fixed
                 && pair_of(seat) == pair
             {
@@ -522,7 +683,7 @@ impl Learner<'_> {
             for &a in &open {
                 let mut next = hand.clone();
                 next.step(a.action());
-                values[a as usize] = self.traverse(next, traverser, rng);
+                values[a as usize] = self.traverse(next, traverser, expert, rng);
                 mean += strategy[a as usize] * values[a as usize];
             }
             let node = self.updates.entry(key);
@@ -543,11 +704,14 @@ type Merge<'a> = (&'a mut HashMap<u64, Node>, Vec<HashMap<u64, Node>>);
 
 /// Play hands `start` to `start + count` of the run seeded with `seed`, and add
 /// what they teach to `table`; `traverser` says which seat explores in each hand.
+/// In a share `exploit` of the hands, drawn from each hand's own generator, the
+/// traverser's opponents play as the expert: a restricted Nash response.
 #[allow(clippy::too_many_arguments)]
 fn learn(
     rules: &Rules,
     table: &mut Table,
     fixed: Option<(&Policy, u8)>,
+    exploit: f64,
     seed: [u32; 2],
     start: u64,
     count: u64,
@@ -581,7 +745,12 @@ fn learn(
                             for number in from..from + size {
                                 let mut rng = generator(seed, number);
                                 let hand = rules.deal(&mut rng);
-                                learner.traverse(hand, traverser(number), &mut rng);
+                                let explorer = traverser(number);
+                                // Drawn only when it may be, so that a run without
+                                // it deals the same hands as before.
+                                let expert = (exploit > 0.0 && rng.random() < exploit)
+                                    .then(|| 1 - pair_of(explorer));
+                                learner.traverse(hand, explorer, expert, &mut rng);
                             }
                             out.push((index, learner.updates));
                         }
@@ -637,16 +806,19 @@ pub struct Trainer {
     pub iterations: u64,
     seed: [u32; 2],
     pub threads: usize,
+    /// The share of hands in which the explorer's opponents play as the expert.
+    pub exploit: f64,
 }
 
 impl Trainer {
-    pub fn new(rules: Rules, seed_key: &[u32], threads: usize) -> Self {
+    pub fn new(rules: Rules, seed_key: &[u32], threads: usize, exploit: f64) -> Self {
         Self {
             rules,
             nodes: Table::new(),
             iterations: 0,
             seed: seed_of(seed_key),
             threads,
+            exploit,
         }
     }
 
@@ -661,6 +833,7 @@ impl Trainer {
             &self.rules,
             &mut self.nodes,
             None,
+            self.exploit,
             self.seed,
             self.iterations,
             iterations,
@@ -680,7 +853,10 @@ impl Trainer {
                 (total > 0.0).then(|| (key, node.sums.map(|s| s / total)))
             })
             .collect();
-        Policy { strategy }
+        Policy {
+            abstraction: self.rules.abstraction,
+            strategy,
+        }
     }
 }
 
@@ -698,7 +874,7 @@ fn sample(strategy: &[f64; KINDS], open: &[Abstract], rng: &mut Mt) -> Abstract 
 /// The best response read from what CFR against a fixed policy learned: at each
 /// information set, the action with the most regret. Against a policy held
 /// fixed, the best action is pure.
-fn response(nodes: &Table) -> Policy {
+fn response(nodes: &Table, abstraction: Abstraction) -> Policy {
     let strategy = nodes
         .iter()
         .filter_map(|(&key, node)| {
@@ -710,7 +886,10 @@ fn response(nodes: &Table) -> Policy {
             Some((key, p))
         })
         .collect();
-    Policy { strategy }
+    Policy {
+        abstraction,
+        strategy,
+    }
 }
 
 /// Estimate how much a pair could gain against `policy` by playing otherwise in
@@ -736,13 +915,14 @@ pub fn exploitability(
             rules,
             &mut nodes,
             Some((policy, 1 - pair)),
+            0.0,
             trained,
             0,
             iterations,
             threads,
             &traverser,
         );
-        let response = response(&nodes);
+        let response = response(&nodes, rules.abstraction);
         let played = [seed[0] ^ 0x5555_5555, seed[1] ^ u32::from(pair) << 31];
         let total: f64 = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..threads.max(1))
@@ -791,9 +971,10 @@ fn play_hand<'p>(
             rules.discard(&mut hand);
             continue;
         }
-        let open = choices(&hand.game, &hand.moves, hand.mus_rounds);
+        let abstraction = rules.abstraction;
+        let open = choices(abstraction, &hand.game, &hand.moves, hand.mus_rounds);
         let seat = hand.game.current_player().expect("someone is to act");
-        let key = key(&hand.game, &hand.moves, hand.mus_rounds);
+        let key = key(abstraction, &hand.game, &hand.moves, hand.mus_rounds);
         let p = policy_of(seat).play(key, &open);
         hand.step(sample(&p, &open, rng).action());
     }
@@ -814,11 +995,12 @@ pub fn decide(
     if game.phase == Phase::Discard {
         return None;
     }
-    let open = choices(game, moves, mus_rounds);
+    let abstraction = policy.abstraction;
+    let open = choices(abstraction, game, moves, mus_rounds);
     if open.len() == 1 {
         return Some(open[0].action());
     }
-    let key = key(game, moves, mus_rounds);
+    let key = key(abstraction, game, moves, mus_rounds);
     let p = policy.get(key, &open)?;
     Some(sample(&p, &open, rng).action())
 }
