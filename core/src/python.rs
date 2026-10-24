@@ -8,6 +8,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::blueprint::Blueprint;
 use crate::cards::Hand;
 use crate::expert::{Expert, PARAMETERS, Params};
 use crate::game::{Action, Config, Game};
@@ -294,7 +295,7 @@ impl RawPosition {
             .position
             .world(&layout, &mut rng, None)
             .map_err(PyValueError::new_err)?;
-        Ok(RawGame { game })
+        Ok(RawGame { game: game.game })
     }
 }
 
@@ -304,7 +305,7 @@ impl RawPosition {
 /// "game"; `seconds`, if given, stops the search early. With `slip`, the deals are
 /// weighed by how well they explain the others' moves, as `evaluate` describes.
 #[pyfunction]
-#[pyo3(signature = (position, candidates, parameters, objective, worlds, seconds, seed_key, slip=None))]
+#[pyo3(signature = (position, candidates, parameters, objective, worlds, seconds, seed_key, slip=None, blueprint=None))]
 #[allow(clippy::too_many_arguments)]
 fn search(
     py: Python<'_>,
@@ -316,6 +317,7 @@ fn search(
     seconds: Option<f64>,
     seed_key: Vec<u32>,
     slip: Option<f64>,
+    blueprint: Option<PyRef<'_, RawPolicy>>,
 ) -> PyResult<Vec<Vec<f64>>> {
     if slip.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
         return Err(PyValueError::new_err("the slip is a probability"));
@@ -328,10 +330,18 @@ fn search(
         .collect::<PyResult<Vec<_>>>()?;
     let budget = seconds.map(std::time::Duration::from_secs_f64);
     let position = &position.position;
+    let policy = blueprint.as_ref().map(|b| &b.policy);
     py.detach(|| {
         let mut rng = Mt::from_key(&seed_key);
+        let blueprint = match policy {
+            Some(policy) => Blueprint::Cfr {
+                policy,
+                fallback: &params,
+            },
+            None => Blueprint::Expert(&params),
+        };
         evaluate(
-            position, &actions, &params, objective, worlds, budget, slip, &mut rng,
+            position, &actions, blueprint, objective, worlds, budget, slip, &mut rng,
         )
     })
     .map_err(PyValueError::new_err)
@@ -347,7 +357,7 @@ type SearchedRoot = (Vec<(u64, u32, f64, f64)>, usize, usize);
 /// the number of iterations run, and the number dropped because a node's action
 /// could not be played in the world dealt.
 #[pyfunction]
-#[pyo3(signature = (position, parameters, objective, iterations, seconds, seed_key, slip=None, bets=vec![2, 5], exploration=0.7))]
+#[pyo3(signature = (position, parameters, objective, iterations, seconds, seed_key, slip=None, bets=vec![2, 5], exploration=0.7, blueprint=None))]
 #[allow(clippy::too_many_arguments)]
 fn ismcts(
     py: Python<'_>,
@@ -360,14 +370,23 @@ fn ismcts(
     slip: Option<f64>,
     bets: Vec<u8>,
     exploration: f64,
+    blueprint: Option<PyRef<'_, RawPolicy>>,
 ) -> PyResult<SearchedRoot> {
     if slip.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
         return Err(PyValueError::new_err("the slip is a probability"));
     }
     let params = Params::from_values(&parameters);
+    let objective = objective_named(py, objective, &position.position, &params)?;
+    let policy = blueprint.as_ref().map(|b| &b.policy);
     let settings = crate::ismcts::Settings {
-        params,
-        objective: objective_named(py, objective, &position.position, &params)?,
+        blueprint: match policy {
+            Some(policy) => Blueprint::Cfr {
+                policy,
+                fallback: &params,
+            },
+            None => Blueprint::Expert(&params),
+        },
+        objective,
         exploration,
         iterations,
         budget: seconds.map(std::time::Duration::from_secs_f64),

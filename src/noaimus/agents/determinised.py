@@ -10,7 +10,8 @@ from typing import Literal
 
 import numpy as np
 
-from noaimus._core import search
+from noaimus._core import RawPolicy, search
+from noaimus.agents.cfr import CFRAgent
 from noaimus.agents.expert import ExpertAgent, ExpertParameters
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.core import encode, position
@@ -43,6 +44,10 @@ class DeterminisedAgent(Agent):
 
     It assumes everyone, itself included, plays as the expert after this
     decision, so it cannot plan a bluff.
+
+    With a `blueprint`, a CFR policy takes the expert's place everywhere: in
+    reading the others' moves, in the rollouts, and as the choice it starts
+    from; the expert remains wherever the policy has nothing to say.
     """
 
     def __init__(
@@ -56,6 +61,7 @@ class DeterminisedAgent(Agent):
         bets: Sequence[int] = (2, 5),
         slip: float | None = 0.1,
         confidence: float = 2.0,
+        blueprint: RawPolicy | None = None,
     ) -> None:
         if worlds < 1:
             raise ValueError("at least one world is searched")
@@ -63,16 +69,22 @@ class DeterminisedAgent(Agent):
         self.rollout, self.bets, self.slip = rollout, tuple(bets), slip
         self.confidence = confidence
         self._rng = random.Random(seed)
-        self._expert = ExpertAgent(rollout, seed)
+        self.blueprint = blueprint
+        self._usual: Agent = (
+            ExpertAgent(rollout, seed)
+            if blueprint is None
+            else CFRAgent(blueprint, seed, rollout)
+        )
 
     @property
     def name(self) -> str:
         budget = f"{self.seconds:g}s" if self.seconds else f"{self.worlds} worlds"
         reads = "uniform" if self.slip is None else f"slip={self.slip:g}"
-        return f"{type(self).__name__}({self.objective}, {budget}, {reads})"
+        model = "" if self.blueprint is None else ", cfr"
+        return f"{type(self).__name__}({self.objective}, {budget}, {reads}{model})"
 
     def act(self, observation: Observation) -> Action:
-        usual = self._expert.act(observation)
+        usual = self._usual.act(observation)
         options = self.candidates(observation.legal_actions)
         if usual not in options:
             options.append(usual)
@@ -88,6 +100,7 @@ class DeterminisedAgent(Agent):
                 self.seconds,
                 [self._rng.getrandbits(32), self._rng.getrandbits(32)],
                 self.slip,
+                self.blueprint,
             )
         )
         # The first of the best, in the engine's order of the legal actions.

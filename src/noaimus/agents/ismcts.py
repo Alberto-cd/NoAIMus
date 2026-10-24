@@ -8,7 +8,8 @@ import random
 from collections.abc import Sequence
 from dataclasses import astuple
 
-from noaimus._core import ismcts
+from noaimus._core import RawPolicy, ismcts
+from noaimus.agents.cfr import CFRAgent
 from noaimus.agents.determinised import Objective
 from noaimus.agents.expert import ExpertAgent, ExpertParameters
 from noaimus.agents.tuned import TUNED_EXPERT
@@ -36,6 +37,11 @@ class ISMCTSAgent(Agent):
 
     It searches for `seconds` per decision, or `iterations` iterations if no time
     is given, and bets only the sizes in `bets`, besides órdago.
+
+    With a `blueprint`, a CFR policy takes the expert's place everywhere: in
+    reading the others' moves, in playing them and the rollouts, and as the
+    choice it starts from; the expert remains wherever the policy has nothing
+    to say.
     """
 
     def __init__(
@@ -50,6 +56,7 @@ class ISMCTSAgent(Agent):
         slip: float | None = 0.1,
         exploration: float = 0.7,
         confidence: float = 2.0,
+        blueprint: RawPolicy | None = None,
     ) -> None:
         if iterations < 1:
             raise ValueError("at least one iteration is run")
@@ -57,19 +64,25 @@ class ISMCTSAgent(Agent):
         self.rollout, self.bets, self.slip = rollout, tuple(bets), slip
         self.exploration, self.confidence = exploration, confidence
         self._rng = random.Random(seed)
-        self._expert = ExpertAgent(rollout, seed)
+        self.blueprint = blueprint
+        self._usual: Agent = (
+            ExpertAgent(rollout, seed)
+            if blueprint is None
+            else CFRAgent(blueprint, seed, rollout)
+        )
 
     @property
     def name(self) -> str:
         budget = (
             f"{self.seconds:g}s" if self.seconds else f"{self.iterations} iterations"
         )
-        return f"{type(self).__name__}({self.objective}, {budget})"
+        model = "" if self.blueprint is None else ", cfr"
+        return f"{type(self).__name__}({self.objective}, {budget}{model})"
 
     def act(self, observation: Observation) -> Action:
         if len(observation.legal_actions) == 1:
             return observation.legal_actions[0]
-        usual = self._expert.act(observation)
+        usual = self._usual.act(observation)
         tried, _, _ = ismcts(
             position(observation),
             list(astuple(self.rollout)),
@@ -80,6 +93,7 @@ class ISMCTSAgent(Agent):
             self.slip,
             list(self.bets),
             self.exploration,
+            self.blueprint,
         )
         # The action tried most, the better on average if two were tried as often.
         code, visits, mean, variance = max(tried, key=lambda t: (t[1], t[2]))

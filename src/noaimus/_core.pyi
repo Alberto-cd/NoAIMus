@@ -83,6 +83,7 @@ def search(
     seconds: float | None,
     seed_key: list[int],
     slip: float | None = None,
+    blueprint: RawPolicy | None = None,
 ) -> list[list[float]]: ...
 def ismcts(
     position: RawPosition,
@@ -94,6 +95,7 @@ def ismcts(
     slip: float | None = None,
     bets: list[int] = ...,
     exploration: float = 0.7,
+    blueprint: RawPolicy | None = None,
 ) -> tuple[list[tuple[int, int, float, float]], int, int]: ...
 def win_chance(
     eight: bool,
