@@ -2,6 +2,7 @@
 //! enough to search and train with. See docs/ENVIRONMENT.md.
 
 pub mod cards;
+pub mod cfr;
 pub mod expert;
 pub mod game;
 pub mod hands;

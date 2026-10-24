@@ -429,6 +429,111 @@ fn win_chance(
     py.detach(|| win_table(eight, target, &params).chance(ours, theirs, mano_ours))
 }
 
+/// Monte Carlo CFR on the abstract hand of `cfr`, for the rules given and the
+/// expert whose discards and table of winning chances it uses.
+#[pyclass(module = "noaimus._core")]
+struct RawCfr {
+    trainer: crate::cfr::Trainer,
+}
+
+#[pymethods]
+impl RawCfr {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        eight: bool,
+        target: u16,
+        parameters: [f64; PARAMETERS],
+        seed_key: Vec<u32>,
+    ) -> Self {
+        let params = Params::from_values(&parameters);
+        let rules = py.detach(|| crate::cfr::Rules::new(eight, target, params));
+        Self {
+            trainer: crate::cfr::Trainer::new(rules, &seed_key),
+        }
+    }
+
+    /// Train for `iterations` more hands.
+    fn train(&mut self, py: Python<'_>, iterations: u64) {
+        let trainer = &mut self.trainer;
+        py.detach(|| trainer.train(iterations));
+    }
+
+    #[getter]
+    fn iterations(&self) -> u64 {
+        self.trainer.iterations
+    }
+
+    #[getter]
+    fn infosets(&self) -> usize {
+        self.trainer.infosets()
+    }
+
+    /// The average strategy so far.
+    fn policy(&self) -> RawPolicy {
+        RawPolicy {
+            policy: self.trainer.policy(),
+        }
+    }
+
+    /// For each pair, the chance of winning of a best response to the average
+    /// strategy, trained for `iterations` hands and measured over `hands`; see
+    /// `cfr::exploitability`.
+    fn exploitability(
+        &self,
+        py: Python<'_>,
+        iterations: u64,
+        hands: u32,
+        seed_key: Vec<u32>,
+    ) -> (f64, f64) {
+        let trainer = &self.trainer;
+        let [a, b] = py.detach(|| {
+            let policy = trainer.policy();
+            crate::cfr::exploitability(&trainer.rules, &policy, iterations, hands, &seed_key)
+        });
+        (a, b)
+    }
+}
+
+/// A policy for the abstract hand of `cfr`.
+#[pyclass(module = "noaimus._core")]
+struct RawPolicy {
+    policy: crate::cfr::Policy,
+}
+
+#[pymethods]
+impl RawPolicy {
+    /// The policy saved at `path`.
+    #[staticmethod]
+    fn load(path: std::path::PathBuf) -> PyResult<Self> {
+        let mut file = std::fs::File::open(&path)?;
+        let policy = crate::cfr::Policy::load(&mut std::io::BufReader::new(&mut file))?;
+        Ok(Self { policy })
+    }
+
+    fn save(&self, path: std::path::PathBuf) -> PyResult<()> {
+        let file = std::fs::File::create(&path)?;
+        let mut out = std::io::BufWriter::new(file);
+        self.policy.save(&mut out)?;
+        Ok(())
+    }
+
+    #[getter]
+    fn infosets(&self) -> usize {
+        self.policy.strategy.len()
+    }
+
+    /// What the seat whose position this is would play, as a code, drawn with
+    /// the seed given; None if the abstraction makes no choice there, as for a
+    /// discard, or the policy has never met the information set.
+    fn act(&self, position: &RawPosition, seed_key: Vec<u32>) -> PyResult<Option<u64>> {
+        let (game, moves, mus_rounds) = position.position.table().map_err(PyValueError::new_err)?;
+        let mut rng = Mt::from_key(&seed_key);
+        let action = crate::cfr::decide(&self.policy, &game, &moves, mus_rounds, &mut rng);
+        Ok(action.map(Action::code))
+    }
+}
+
 /// Play `games` games of uniformly random legal actions, for timing the engine.
 /// Returns the number of actions taken and of hands played.
 #[pyfunction]
@@ -464,6 +569,8 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(search, module)?)?;
     module.add_function(wrap_pyfunction!(ismcts, module)?)?;
     module.add_function(wrap_pyfunction!(win_chance, module)?)?;
+    module.add_class::<RawCfr>()?;
+    module.add_class::<RawPolicy>()?;
     module.add_function(wrap_pyfunction!(play_random, module)?)?;
     Ok(())
 }

@@ -151,7 +151,7 @@ impl Position {
         // The stones of the bets rejected in the round are the same in every world.
         let mut rng = Mt::from_key(&[0]);
         let deal = self.deal(&layout, &mut rng);
-        let (game, _) = self.replay(&layout, &deal, [0, 0], [0, 0], None)?;
+        let (game, _) = self.replay(&layout, &deal, [0, 0], [0, 0], None, None)?;
         let scored = |pair: usize| self.scores[pair].checked_sub(game.scores[pair]);
         layout.start = [
             scored(0).ok_or("the score is less than the round has given")?,
@@ -249,7 +249,7 @@ impl Position {
     ) -> Result<(Game, f64), String> {
         let deal = self.deal(layout, rng);
         let key = [rng.next_u32(), rng.next_u32()];
-        let (game, weight) = self.replay(layout, &deal, key, layout.start, model)?;
+        let (game, weight) = self.replay(layout, &deal, key, layout.start, model, None)?;
         if game.scores != self.scores {
             return Err("the score does not follow from the moves".into());
         }
@@ -265,6 +265,7 @@ impl Position {
         key: [u32; 2],
         start: [u16; 2],
         model: Option<&Model>,
+        mut moves: Option<&mut Vec<Move>>,
     ) -> Result<(Game, f64), String> {
         let mut dealt: [Vec<Card>; 4] = deal.hands.map(|h| h.as_slice().to_vec());
         let mut thrown: [u64; 4] = [0; 4];
@@ -303,6 +304,9 @@ impl Position {
                 }
                 Seen::Discarded(_) => Action::Discard(thrown[seat as usize]),
             };
+            if let Some(moves) = moves.as_deref_mut() {
+                moves.push((seat, action, game.lance));
+            }
             game.step(action)
                 .map_err(|_| "the hand cannot be played again in this world")?;
         }
@@ -311,6 +315,31 @@ impl Position {
             return Err("the world is not at the seat's turn".into());
         }
         Ok((game, weight))
+    }
+}
+
+/// A move of the current round: the seat, its action, and the lance it was made
+/// in, if any.
+pub type Move = (u8, Action, Option<crate::hands::Lance>);
+
+impl Position {
+    /// What the seat can see of the game when it is to act, as one world shows
+    /// it: the game, with hidden cards dealt at random, the moves of the current
+    /// round with their lances, and how many mus rounds were played before it.
+    pub fn table(&self) -> Result<(Game, Vec<Move>, usize), String> {
+        let layout = self.layout()?;
+        let mut rng = Mt::from_key(&[0]);
+        let deal = self.deal(&layout, &mut rng);
+        let mut moves = Vec::new();
+        let (mut game, _) =
+            self.replay(&layout, &deal, [0, 0], layout.start, None, Some(&mut moves))?;
+        game.scores = self.scores;
+        let thrown = self
+            .history
+            .iter()
+            .filter(|(_, seen)| matches!(seen, Seen::Discarded(_)))
+            .count();
+        Ok((game, moves, thrown / 4))
     }
 }
 
