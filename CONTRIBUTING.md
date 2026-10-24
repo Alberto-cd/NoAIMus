@@ -21,7 +21,7 @@ uv run pre-commit install   # run the checks below on every commit
 | `cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings` | Lints the Rust core |
 | `cargo fmt --manifest-path core/Cargo.toml` | Formats the Rust core |
 
-CI runs all of these checks on every pull request. `uv sync` and `uv run` rebuild the core whenever its sources change.
+CI runs all of these checks on every pull request. `uv sync` and `uv run` rebuild the core whenever its sources change. The cargo commands build against the Python in `.venv`, so run `uv sync` once before them.
 
 Code is formatted in the [Black](https://black.readthedocs.io/) style with its default line length of 88. The project formatter is `ruff format`, which reproduces Black's output, so editors set up with Black at its defaults produce the same result. Formatting is never discussed in review: run the formatter and commit what it produces.
 
