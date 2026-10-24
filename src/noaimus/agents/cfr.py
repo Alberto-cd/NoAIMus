@@ -20,6 +20,7 @@ _DATA = Path(__file__).parent / "data"
 POLICIES = {
     "v1": _DATA / "cfr-v1.policy",
     "v2": _DATA / "cfr-v2.policy",
+    "rnr": _DATA / "cfr-rnr.policy",
 }
 
 # The policy `cfr` plays.

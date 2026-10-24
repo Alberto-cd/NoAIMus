@@ -63,6 +63,7 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     # The CFR policies by the version of their abstraction.
     "cfr-v1": lambda seed: CFRAgent(_policy("v1"), seed),
     "cfr-v2": lambda seed: CFRAgent(_policy("v2"), seed),
+    "cfr-rnr": lambda seed: CFRAgent(_policy("rnr"), seed),
     "determinised-cfr": lambda seed: DeterminisedAgent(
         seed, objective="chance", blueprint=_policy()
     ),

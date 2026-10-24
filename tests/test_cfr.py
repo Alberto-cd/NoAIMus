@@ -130,7 +130,8 @@ def test_every_version_of_the_abstraction_is_kept_and_played() -> None:
     # policy would fall back on the expert nearly every time.
     for version, path in POLICIES.items():
         policy = RawPolicy.load(path)
-        assert policy.abstraction == version
+        # A restricted Nash response is trained on version 2.
+        assert policy.abstraction == {"rnr": "v2"}.get(version, version)
         agents = _play(policy, range(3)) if version != "v1" else _play_v1(policy)
         decided = sum(a.decided["policy"] for a in agents)
         fallback = sum(a.decided["fallback"] for a in agents)
