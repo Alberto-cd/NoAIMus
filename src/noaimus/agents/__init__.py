@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from noaimus.agents.baselines import (
@@ -13,6 +14,7 @@ from noaimus.agents.baselines import (
     exponential,
     uniform,
 )
+from noaimus.agents.cfr import CFRAgent
 from noaimus.agents.determinised import DeterminisedAgent
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
@@ -45,6 +47,7 @@ PARAMETRISED: dict[str, Callable[[Mapping[str, Any]], Callable[[int], Agent]]] =
         lambda seed: HandStrengthAgent(Thresholds(**params))
     ),
     "expert": lambda params: lambda seed: ExpertAgent(ExpertParameters(**params), seed),
+    "cfr": lambda params: lambda seed: CFRAgent(Path(params["policy"]), seed),
 }
 
 # The parametrised agents a tuning run can search over: their default
@@ -63,6 +66,7 @@ __all__ = [
     "PARAMETRISED",
     "TUNABLE",
     "TUNED_EXPERT",
+    "CFRAgent",
     "DeterminisedAgent",
     "Distribution",
     "ExpertAgent",

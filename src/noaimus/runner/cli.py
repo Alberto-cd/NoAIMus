@@ -20,9 +20,17 @@ from noaimus.runner.game import GameRecord, agent_seeds, play_game, play_out, re
 from noaimus.runner.log import load, save
 from noaimus.runner.report import report
 from noaimus.runner.results import load_tournament, save_tournament
-from noaimus.runner.runs import REFERENCE, EvaluationSettings, Trial
+from noaimus.runner.runs import REFERENCE, EvaluationSettings, Stats, Trial
 from noaimus.runner.tournament import Team, play_tournament
-from noaimus.training import FITNESS, SELF, CmaSettings, TuningSettings, tune
+from noaimus.training import (
+    FITNESS,
+    SELF,
+    CfrSettings,
+    CmaSettings,
+    TuningSettings,
+    train_cfr,
+    tune,
+)
 from noaimus.web import serve
 
 
@@ -156,28 +164,45 @@ def main(argv: Sequence[str] | None = None) -> None:
         "any number (default: %(default)s)",
     )
     reference = EvaluationSettings()
-    tuning.add_argument(
-        "--evaluation-opponents",
-        nargs="+",
-        choices=AGENTS,
-        default=list(REFERENCE),
-        metavar="AGENT",
-        help="the reference opponents of the evaluations (default: all)",
-    )
-    tuning.add_argument(
-        "--evaluation-deals",
-        type=int,
-        default=reference.deals,
-        help="deals per evaluation, each played twice (default: %(default)s)",
-    )
-    tuning.add_argument(
-        "--evaluation-seed",
-        type=int,
-        default=reference.seed,
-        help="the same for every run that is to be compared (default: %(default)s)",
-    )
 
-    for command in (play, compare, watch, tuning):
+    solving = commands.add_parser(
+        "cfr", help="train the CFR policy for an abstracted hand, logging the run"
+    )
+    solving.add_argument("log", type=Path, help="file to log the run to")
+    cfr = CfrSettings()
+    for flag, value, text in (
+        ("--iterations", cfr.iterations, "hands to train for"),
+        ("--checkpoint-every", cfr.checkpoint_every, "hands between checkpoints"),
+        ("--evaluate-every", cfr.evaluate_every, "checkpoints between evaluations"),
+        ("--response", cfr.response, "hands a best response trains for"),
+        ("--response-hands", cfr.response_hands, "hands a best response plays"),
+    ):
+        solving.add_argument(
+            flag, type=int, default=value, help=f"{text} (default: %(default)s)"
+        )
+    for command in (tuning, solving):
+        command.add_argument(
+            "--evaluation-opponents",
+            nargs="+",
+            choices=AGENTS,
+            default=list(REFERENCE),
+            metavar="AGENT",
+            help="the reference opponents of the evaluations (default: all)",
+        )
+        command.add_argument(
+            "--evaluation-deals",
+            type=int,
+            default=reference.deals,
+            help="deals per evaluation, each played twice (default: %(default)s)",
+        )
+        command.add_argument(
+            "--evaluation-seed",
+            type=int,
+            default=reference.seed,
+            help="the same for every run that is to be compared (default: %(default)s)",
+        )
+
+    for command in (play, compare, watch, tuning, solving):
         command.add_argument("--kings", choices=("8", "4"), default="8")
         command.add_argument("--target", type=int, choices=(30, 40), default=40)
         command.add_argument("--seed", type=int, help="drawn at random if not given")
@@ -230,6 +255,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args.command == "tune":
         tune_agent(args, config, seed, parser)
+        return
+    if args.command == "cfr":
+        solve(args, config, seed, parser)
         return
     if args.command == "watch":
         if len(args.agents) > 2:
@@ -317,6 +345,54 @@ def tune_agent(
         return
     found = ", ".join(f"{k} {v:.3f}" for k, v in best.items())
     print(f"Best parameters: {found}.")
+
+
+def solve(
+    args: argparse.Namespace,
+    config: GameConfig,
+    seed: int,
+    parser: argparse.ArgumentParser,
+) -> None:
+    if args.log.exists():
+        parser.error(f"{args.log} already exists")
+    try:
+        settings = CfrSettings(
+            iterations=args.iterations,
+            checkpoint_every=args.checkpoint_every,
+            evaluate_every=args.evaluate_every,
+            response=args.response,
+            response_hands=args.response_hands,
+        )
+        evaluation = EvaluationSettings(
+            opponents=tuple(dict.fromkeys(args.evaluation_opponents)),
+            deals=args.evaluation_deals,
+            seed=args.evaluation_seed,
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    print(f"Seed {seed}. Logging to {args.log}.")
+
+    def on_checkpoint(stats: Stats) -> None:
+        values = stats.values
+        print(
+            f"  {stats.step:>12,} hands  exploitability "
+            f"{values['exploitability']:+.3f}  "
+            f"{int(values['information sets']):,} information sets"
+        )
+
+    try:
+        last = train_cfr(
+            args.log,
+            settings,
+            config,
+            seed=seed,
+            evaluation=evaluation,
+            on_checkpoint=on_checkpoint,
+        )
+    except KeyboardInterrupt:
+        print("\nStopped. The log holds the run up to here.")
+        return
+    print(f"The last policy is in {last}.")
 
 
 def print_replay(record: GameRecord) -> None:

@@ -8,7 +8,7 @@ docs/STRATEGIES.md.
 import contextlib
 import json
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -224,6 +224,16 @@ class RunLog:
     def seconds(self) -> float:
         """The seconds spent training since the run started."""
         return time.monotonic() - self._started - self._evaluating
+
+    @contextlib.contextmanager
+    def aside(self) -> Iterator[None]:
+        """Leave the time spent in the block out of the run's, as an
+        evaluation's is: for measuring the agent rather than training it."""
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            self._evaluating += time.monotonic() - started
 
     def stats(self, step: int, values: Mapping[str, float]) -> Stats:
         stats = Stats(step, self.seconds, dict(values))
