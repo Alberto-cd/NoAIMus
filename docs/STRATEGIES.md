@@ -125,7 +125,7 @@ On 200 deals from seed 7001, which none of these choices looked at, 400 games ea
 
 ### Counterfactual regret minimisation
 
-`cfr` plays a policy that Monte Carlo CFR found for an abstraction of one hand, trained with `noaimus cfr`, which logs the run for the dashboard. The policy is in `src/noaimus/agents/data/cfr.policy`; wherever it has nothing to say, the agent plays as `tuned-expert`.
+`cfr` plays a policy that Monte Carlo CFR found for an abstraction of one hand, trained with `noaimus cfr`, which logs the run for the dashboard. The policy is in `src/noaimus/agents/data/cfr.policy`; wherever it has nothing to say, the agent plays as `tuned-expert`. Two versions of the abstraction have been trained; the code and the policy file are those of the second. The first can be had again from commit `8af61b9`, whose policy file it alone can read.
 
 **The abstraction (version 1).** The abstract game is the real hand with fewer choices, all of them legal moves of the real game, so a policy for it plays the real game as it is:
 
@@ -150,11 +150,24 @@ Each seat has its own information sets, from its own cards only, never its partn
 | 21,000,000 | −0.011 | 46.5% |
 | 30,000,000 | −0.014 | 49.0% |
 
-At step 0 the policy has nothing, so the agent is `tuned-expert`. The exploitability falls fast and then below zero: from about 12 million hands on, a best response trained for 400,000 hands can no longer beat the policy at all, so below about 0.01 the estimate measures the response's budget, not the policy.
+At step 0 the policy has nothing, so the agent is `tuned-expert`. The exploitability falls fast and then below zero: from about 12 million hands on, a best response trained for 400,000 hands can no longer beat the policy at all, so below about 0.01 the estimate measures the response's budget, not the policy. A best response trained ten times longer, for 4 million hands, finds +0.015 in the last policy, where the shorter one found −0.010.
 
 **What it showed.** The policy is hard to exploit inside its abstraction and weak in the real game, which is what an abstraction can cost. On 200 deals from seed 7001 it wins 44.0% of games against `tuned-expert` (39.9% to 48.2%), losing 0.28 stones a hand in grande and 0.22 in chica, where the abstraction is crudest, while holding its own in pares and juego. It cuts the mus far too often, asking for it 22% of the time where `tuned-expert` asks 65%, which a single mus round invites, and it accepts 47% of bets against 20%. As an equilibrium it does not exploit weak players either: it beats `random` in 71.5% of games, where `tuned-expert` beats it in 89.5%.
 
-**What comes next.** Version 2 of the abstraction refines what version 1 lost most by: a second bet size (5), two mus rounds, 16 strength bands in grande and chica, and what the pairs did earlier in the hand (who bet in earlier lances, who cut the mus), trained on every core. Beyond that, the policy can serve the search agents as a blueprint, in place of the expert, as the model they read the others' moves by and play their rollouts with.
+Yet it beats `ismcts-chance`, the agent that beats `tuned-expert` in three games out of four, in 61.5% of games on the same deals (57.3% to 65.5%). The search reads the others and plays its rollouts as if they were `tuned-expert`; the CFR policy plays very differently, cutting the mus three times as often and accepting more bets, so the search reads it wrongly and is exploited. The three go round in a circle: `tuned-expert` beats `cfr`, `ismcts-chance` beats `tuned-expert`, and `cfr` beats `ismcts-chance`. A search is only as good as its model of the others.
+
+**The abstraction (version 2).** Version 2 refines what version 1 lost most by:
+
+- the mus is asked for in at most two rounds, where version 1 cut the hand after one
+- bets are of 2 or 5 stones, still raised at most once in a lance; a real bet of 2 or 3 stones counts as one of 2, a larger one as one of 5
+- hands are told apart by 16 strength bands in grande and chica, which every hand plays, and 8 in the other lances
+- in place of the lance's whole sequence of moves, a seat sees what they leave: up to two bets, each its size and which pair made it, and what its partner did in the lance (nothing yet, passed or declined); and which pair cut the mus
+
+Every part of an information set multiplies the others. A first draft also kept what earlier lances left in the pot and which pairs bet in them, and met 1.2 million information sets in its first million hands, still growing. Measured one part at a time, the score multiplied their number by 7, the strength by 6.7, the lance's bets by 4.6, and the pot and the earlier bets by 2.4 and 2.3; those last two were dropped, as the parts least likely to change a decision, and version 2 settles at about 216,000 information sets, under twice version 1's.
+
+**Training on every core.** Version 2's training plays hands in batches of 65,536, each against the strategy as it stood when the batch began, in chunks of 1,024 that run side by side; each chunk's updates are added to the table in the order of the chunks, and each hand is drawn from its own number. So a run is the same on any number of threads, which a test checks. The table is split into 64 shards by key, so that the updates of a batch are added by every thread at once, and kept in single precision. On the development machine, a laptop with four cores and eight threads, it trains about 9,500 hands a second, against 4,900 on one thread.
+
+**CFR as a blueprint.** The search agents read the others, play their moves and play out through a *blueprint*, until now always `tuned-expert`. With the `blueprint` option, a CFR policy takes its place everywhere: in weighing the worlds, where a move's likelihood is the probability the policy gives its kind; in playing the others' moves in the tree and every seat in the rollouts; and as the choice the agent starts from and leaves only when sure. The expert remains wherever the policy has nothing to say, and makes the discards, as in the abstraction. A CFR policy's information sets need the moves of the round, so worlds hand back the moves they replayed, and a search steps its games through a record of them.
 
 ## Optimization
 
