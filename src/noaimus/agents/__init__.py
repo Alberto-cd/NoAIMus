@@ -2,9 +2,11 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
+from functools import cache
 from pathlib import Path
 from typing import Any
 
+from noaimus._core import RawPolicy
 from noaimus.agents.baselines import (
     Distribution,
     HandStrengthAgent,
@@ -14,7 +16,7 @@ from noaimus.agents.baselines import (
     exponential,
     uniform,
 )
-from noaimus.agents.cfr import CFRAgent
+from noaimus.agents.cfr import POLICY, CFRAgent
 from noaimus.agents.determinised import DeterminisedAgent
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
@@ -22,6 +24,13 @@ from noaimus.agents.ismcts import ISMCTSAgent
 from noaimus.agents.strength import Odds, odds, strength
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.env import Agent
+
+
+@cache
+def _policy() -> RawPolicy:
+    """The checked-in CFR policy, loaded once for all the agents that use it."""
+    return RawPolicy.load(POLICY)
+
 
 # The agents that can be chosen by name. Each is built from a seed, which the
 # deterministic ones ignore.
@@ -39,6 +48,12 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "ismcts-game": lambda seed: ISMCTSAgent(seed, objective="game"),
     "ismcts-chance": lambda seed: ISMCTSAgent(seed, objective="chance"),
     "cfr": lambda seed: CFRAgent(seed=seed),
+    "determinised-cfr": lambda seed: DeterminisedAgent(
+        seed, objective="chance", blueprint=_policy()
+    ),
+    "ismcts-cfr": lambda seed: ISMCTSAgent(
+        seed, objective="chance", blueprint=_policy()
+    ),
 }
 
 # The agents that take parameters, which a tuning run searches over and a
