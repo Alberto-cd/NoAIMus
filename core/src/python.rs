@@ -523,6 +523,28 @@ impl RawPolicy {
         self.policy.strategy.len()
     }
 
+    /// For each pair, the chance of winning of a best response to this policy,
+    /// under the rules and expert given; see `cfr::exploitability`.
+    #[allow(clippy::too_many_arguments)]
+    fn exploitability(
+        &self,
+        py: Python<'_>,
+        eight: bool,
+        target: u16,
+        parameters: [f64; PARAMETERS],
+        iterations: u64,
+        hands: u32,
+        seed_key: Vec<u32>,
+    ) -> (f64, f64) {
+        let params = Params::from_values(&parameters);
+        let policy = &self.policy;
+        let [a, b] = py.detach(|| {
+            let rules = crate::cfr::Rules::new(eight, target, params);
+            crate::cfr::exploitability(&rules, policy, iterations, hands, &seed_key)
+        });
+        (a, b)
+    }
+
     /// What the seat whose position this is would play, as a code, drawn with
     /// the seed given; None if the abstraction makes no choice there, as for a
     /// discard, or the policy has never met the information set.

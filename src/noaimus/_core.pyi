@@ -124,4 +124,13 @@ class RawPolicy:
     def save(self, path: str | os.PathLike[str]) -> None: ...
     @property
     def infosets(self) -> int: ...
+    def exploitability(
+        self,
+        eight: bool,
+        target: int,
+        parameters: list[float],
+        iterations: int,
+        hands: int,
+        seed_key: list[int],
+    ) -> tuple[float, float]: ...
     def act(self, position: RawPosition, seed_key: list[int]) -> int | None: ...

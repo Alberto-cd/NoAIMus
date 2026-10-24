@@ -123,6 +123,39 @@ Rolling out to the end of the game leaves it too few iterations, and the winning
 
 On 200 deals from seed 7001, which none of these choices looked at, 400 games each, `ismcts-chance` beats `tuned-expert` in 73.0% of games (69.0% to 76.6%), searching for a fixed 0.1 s a decision, and `determinised-chance` in 53.2% (49.4% to 57.0%): a little ahead, though not surely.
 
+### Counterfactual regret minimisation
+
+`cfr` plays a policy that Monte Carlo CFR found for an abstraction of one hand, trained with `noaimus cfr`, which logs the run for the dashboard. The policy is in `src/noaimus/agents/data/cfr.policy`; wherever it has nothing to say, the agent plays as `tuned-expert`.
+
+**The abstraction (version 1).** The abstract game is the real hand with fewer choices, all of them legal moves of the real game, so a policy for it plays the real game as it is:
+
+- the mus is asked for at most once a hand; in the next mus round the hand is cut
+- cards are thrown as the expert throws them
+- every bet is of 2 stones, and a bet is raised at most once in a lance; órdago, quiero and no quiero are as they are
+
+Each seat has its own information sets, from its own cards only, never its partner's: its seat from the mano and the score, in three bands of stones still needed for each pair; in the mus round, its hand's worth in stones (as the expert counts it, 10 bands) and how many asked for mus before it; in a lance, its hand's strength there against one random hand (8 bands), which of the others take part, the moves of the lance so far, each as its kind and whether its own pair or the others made it, and the stones earlier lances left in the pot (3 bands). It forgets everything else, so it does not recall perfectly.
+
+**Scoring and training.** A hand is drawn with a random score and mano, and scored by the [chance of winning the game](#winning-chances) from where it leaves the score, so the policy plays for the game; partners share that value and opponents have its complement. Training is external-sampling Monte Carlo CFR with regret matching+: in each hand one seat, in turn, explores all its actions while the other three play the current strategy. The policy is the average strategy.
+
+**Exploitability.** At each checkpoint a best response for each pair is trained by the same method against the policy held fixed, for 400,000 hands, and then plays 40,000 against it, picking at each information set the action with the most regret. Exploitability is how far the two best responses' chances of winning add up above 1. Since the response is trained only for a while and is confined to the same abstraction, this is a lower bound on the policy's exploitability in the abstraction, and says nothing of what the abstraction itself gives away.
+
+**The run.** `noaimus cfr runs/cfr.jsonl --iterations 30000000 --checkpoint-every 3000000 --seed 1` took 42 minutes of training on one thread, at about 12,000 hands a second, and met 125,739 information sets; the policy file is 1.9 MB.
+
+| Hands | Exploitability | Win rate in its evaluation against `expert` |
+| --- | --- | --- |
+| 0 | 0.456 | 61.5% |
+| 3,000,000 | 0.021 | 42.0% |
+| 9,000,000 | 0.004 | 41.0% |
+| 12,000,000 | −0.002 | 40.0% |
+| 21,000,000 | −0.011 | 46.5% |
+| 30,000,000 | −0.014 | 49.0% |
+
+At step 0 the policy has nothing, so the agent is `tuned-expert`. The exploitability falls fast and then below zero: from about 12 million hands on, a best response trained for 400,000 hands can no longer beat the policy at all, so below about 0.01 the estimate measures the response's budget, not the policy.
+
+**What it showed.** The policy is hard to exploit inside its abstraction and weak in the real game, which is what an abstraction can cost. On 200 deals from seed 7001 it wins 44.0% of games against `tuned-expert` (39.9% to 48.2%), losing 0.28 stones a hand in grande and 0.22 in chica, where the abstraction is crudest, while holding its own in pares and juego. It cuts the mus far too often, asking for it 22% of the time where `tuned-expert` asks 65%, which a single mus round invites, and it accepts 47% of bets against 20%. As an equilibrium it does not exploit weak players either: it beats `random` in 71.5% of games, where `tuned-expert` beats it in 89.5%.
+
+**What comes next.** Version 2 of the abstraction refines what version 1 lost most by: a second bet size (5), two mus rounds, 16 strength bands in grande and chica, and what the pairs did earlier in the hand (who bet in earlier lances, who cut the mus), trained on every core. Beyond that, the policy can serve the search agents as a blueprint, in place of the expert, as the model they read the others' moves by and play their rollouts with.
+
 ## Optimization
 
 Take a heuristic agent with tunable numbers — betting thresholds, bluff frequencies, discard rules — and search for the best values.

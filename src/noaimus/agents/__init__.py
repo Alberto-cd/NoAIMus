@@ -38,6 +38,7 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "ismcts": lambda seed: ISMCTSAgent(seed),
     "ismcts-game": lambda seed: ISMCTSAgent(seed, objective="game"),
     "ismcts-chance": lambda seed: ISMCTSAgent(seed, objective="chance"),
+    "cfr": lambda seed: CFRAgent(seed=seed),
 }
 
 # The agents that take parameters, which a tuning run searches over and a
