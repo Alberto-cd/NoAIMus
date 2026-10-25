@@ -127,14 +127,14 @@ On 200 deals from seed 7001, which none of these choices looked at, 400 games ea
 
 ### Counterfactual regret minimisation
 
-`cfr` plays a policy that Monte Carlo CFR found for an abstraction of one hand, trained with `noaimus cfr`, which logs the run for the dashboard; wherever the policy has nothing to say, the agent plays as `tuned-expert`. The abstraction has versions, and every one is kept: the code plays any of them, a policy file says which it is for, and the checked-in policies are in `src/noaimus/agents/data/`, `cfr-v1.policy` and so on. `cfr-v1` and `cfr-v2` play them by name, and `cfr` is `cfr-v2`.
+`cfr` plays a policy that Monte Carlo CFR found for an abstraction of one hand, trained with `noaimus cfr`, which logs the run for the dashboard; wherever the policy has nothing to say, the agent plays as `tuned-expert`. The abstraction has versions, and every one is kept: the code plays any of them, a policy file says which it is for, and the checked-in policies are in `src/noaimus/agents/data/`, `cfr-v1.policy` and so on. `cfr-v1`, `cfr-v2`, `cfr-rnr` and `cfr-full` play them by name, and `cfr` is `cfr-v2`.
 
 | Agent | Abstraction | Trained by | Information sets |
 | --- | --- | --- | --- |
 | `cfr-v1` | version 1 | CFR, 30 million hands | 125,739 |
 | `cfr-v2`, `cfr` | version 2 | CFR, 60 million hands | 216,382 |
 | `cfr-rnr` | version 2 | a restricted Nash response, 60 million hands | |
-| `cfr-full` | version 2 with the pot and earlier bets | CFR, 60 million hands | |
+| `cfr-full` | version 2 with the pot and earlier bets | CFR, 60 million hands | 1,687,856 |
 
 Each is trained again by `noaimus cfr` with its `--abstraction` and `--exploit`, the iterations and `--seed 1`; the runs are below.
 
@@ -181,6 +181,22 @@ Every part of an information set multiplies the others. A first draft also kept 
 **A restricted Nash response.** CFR looks for an equilibrium, which defends but does not try to win the most against anyone in particular: against the tuned expert it gains little. With `--exploit p`, in a share *p* of the training hands, drawn from each hand's own generator, the exploring seat's opponents play as `tuned-expert`, bluffs included and with every choice of the real game, instead of the strategy being learned. The policy learns to beat the expert where it can while still having to hold its own against the rest of the time's opponents, which keeps it hard to exploit; *p* sets the balance, from plain CFR at 0 to a best response to the expert at 1. `cfr-rnr` is trained with *p* = 0.5.
 
 **Version 2 with everything (`full`).** The two parts version 2 dropped to stay small, what earlier lances left in the pot and which pairs bet in them, are kept in `full`, trained for as many hands as version 2: the comparison of the two shows what the parts are worth for the information sets they cost.
+
+`noaimus cfr runs/cfr-full.jsonl --abstraction full --iterations 60000000 --checkpoint-every 6000000 --seed 1` took 1 hour 36 minutes of training on a machine with twelve threads, at about 10,200 hands a second, and met 1,687,856 information sets, nearly eight times version 2's; the policy file is 26 MB. Its log is kept in `runs/` (see [Keeping runs](#keeping-runs)).
+
+| Hands | Exploitability | Information sets | Win rate in its evaluation against `expert` |
+| --- | --- | --- | --- |
+| 0 | 0.373 | 0 | 62.0% |
+| 6,000,000 | −0.020 | 1,539,945 | 39.0% |
+| 12,000,000 | −0.038 | 1,596,882 | 41.0% |
+| 24,000,000 | −0.058 | 1,642,246 | 44.0% |
+| 36,000,000 | −0.055 | 1,664,724 | 38.0% |
+| 48,000,000 | −0.058 | 1,678,686 | 40.0% |
+| 60,000,000 | −0.065 | 1,687,856 | 40.0% |
+
+Nothing improves after about 24 million hands, and the best response's budget is far behind: its estimate is below zero from the first checkpoint on.
+
+**What `full` showed.** The two parts cost more than they give. On 200 deals from seed 7001, `cfr-full` wins 44.0% of games against `cfr-v2` (39.2% to 48.9%) and 43.8% against `tuned-expert` (39.0% to 48.6%), where `cfr-v2` wins 46.2% (41.4% to 51.1%). Against all the others, the gap is widest in chica, where it wins 0.09 stones a hand and `cfr-v2` wins 0.32. The likely cause is the number of information sets: in 60 million hands version 2 meets each of its information sets about 280 times on average, and `full` about 35, so most of `full`'s are barely trained. The tournament is saved as `runs/cfr-versions.json`.
 
 **CFR as a blueprint.** The search agents read the others, play their moves and play out through a *blueprint*, until now always `tuned-expert`. With the `blueprint` option, a CFR policy takes its place everywhere: in weighing the worlds, where a move's likelihood is the probability the policy gives its kind; in playing the others' moves in the tree and every seat in the rollouts; and as the choice the agent starts from and leaves only when sure. The expert remains wherever the policy has nothing to say, and makes the discards, as in the abstraction. A CFR policy's information sets need the moves of the round, so worlds hand back the moves they replayed, and a search steps its games through a record of them.
 
@@ -277,6 +293,20 @@ Times are the seconds spent training, counted from the start of the run without 
 ### Evaluation during training
 
 Every few checkpoints, the checkpoint plays a fixed tournament against the reference opponents: every baseline by default, each on 100 deals played twice with the seats swapped. The opponents do not play each other. The deals come from the evaluation's own seed, not the run's, so every run evaluated with the same settings plays the same deals and their curves can be compared directly. The tournament is kept whole in the log, so the dashboard can compute any metric of [Evaluation](#evaluation) from it, and any of its games can be played again.
+
+### Keeping runs
+
+Runs are trained on one machine and looked at on others, so the repository keeps what the dashboard needs and leaves out what is only bulky:
+
+| Kept | Where | Why |
+| --- | --- | --- |
+| Every run log (`.jsonl`) and saved tournament (`.json`) | `runs/`, and the directories below it | Every chart and table of the dashboard is drawn from them; git compresses a log about tenfold |
+| The last policy of a run worth keeping, added with `git add -f` | `runs/`, where its checkpoint names it | The games of its last evaluation can be played again |
+| The same policy, under the run's name, with an entry in `AGENTS` and `POLICIES` | `src/noaimus/agents/data/` | It can be played, watched and put in tournaments by name |
+
+The other policies stay on the machine that trained them; `.gitignore` leaves out every file in `runs/` but logs and tournaments. A run checkpoints ten policies, which for `full` would be about 60 MB in git for each run, and a file committed stays in the history and in every clone for good, even once deleted. Without them, a run's curves and evaluations are all on every machine, but only the games of checkpoints whose policy is there can be played again; the dashboard says so for the others. The same policy in two places costs nothing, since git keeps a file once. GitHub refuses a file over 100 MB, so a policy that grows past that would need Git LFS.
+
+Two machines that both train should give their runs different names, so that no log is written on both.
 
 ## Evaluation
 

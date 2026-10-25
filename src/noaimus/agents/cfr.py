@@ -21,6 +21,7 @@ POLICIES = {
     "v1": _DATA / "cfr-v1.policy",
     "v2": _DATA / "cfr-v2.policy",
     "rnr": _DATA / "cfr-rnr.policy",
+    "full": _DATA / "cfr-full.policy",
 }
 
 # The policy `cfr` plays.

@@ -348,8 +348,17 @@ def evaluation_game(
     if not played:
         raise LookupError(f"{checkpoint} played no such game against {opponent}")
     agent = next(c for c in run.checkpoints if c.id == checkpoint)
+    try:
+        team = agent.team()
+    except FileNotFoundError as error:
+        # A run's log is kept on every machine, but most of its policies only
+        # on the one that trained it.
+        raise LookupError(
+            f"{checkpoint} cannot be played again here: its agent's files are "
+            f"not on this machine ({dict(agent.params)})"
+        ) from error
     return record_game(
-        agent.team(),
+        team,
         Team(opponent, AGENTS[opponent]),
         run.config,
         seed=seed,
