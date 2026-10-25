@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 5 are done and milestone 6 is under way; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 6 are done; the rest have not been started.
 
 ## Releases
 
@@ -88,9 +88,11 @@ Shows how agents improve while they train and how they compare once evaluated, s
 - [x] The rules engine in Rust, playing the same games as the Python engine, with cheap copies and hidden cards that can be dealt again
 - [x] Determinised Monte Carlo agent, looking ahead for stones this hand or, as an option, for the game
 - [x] Information-set MCTS agent
-- [ ] CFR on an abstracted single hand, with its exploitability shown in the dashboard
+- [x] CFR on an abstracted single hand, with its exploitability shown in the dashboard
 
 **Done when:** with a fixed time for each decision, the strongest search agent beats the tuned expert, with the 95% interval of its win rate above 50%, on deals not used to build it; the other search agents are ranked against it; and CFR's exploitability is shown falling as it trains.
+
+The agents turned out to go round in a circle, so no one agent is strongest against all: at 0.1 s a decision, `ismcts-chance`, the strongest search before CFR, beats the tuned expert in 71.2% of games (67.0% to 75.1%), and so does every search that models the expert, while the searches that model CFR lose to it and rank first overall. See [Search agents ranked](docs/STRATEGIES.md#search-agents-ranked).
 
 ## 7. Reinforcement learning
 

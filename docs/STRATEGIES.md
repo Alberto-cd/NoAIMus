@@ -196,9 +196,47 @@ Every part of an information set multiplies the others. A first draft also kept 
 
 Nothing improves after about 24 million hands, and the best response's budget is far behind: its estimate is below zero from the first checkpoint on.
 
-**What `full` showed.** The two parts cost more than they give. On 200 deals from seed 7001, `cfr-full` wins 44.0% of games against `cfr-v2` (39.2% to 48.9%) and 43.8% against `tuned-expert` (39.0% to 48.6%), where `cfr-v2` wins 46.2% (41.4% to 51.1%). Against all the others, the gap is widest in chica, where it wins 0.09 stones a hand and `cfr-v2` wins 0.32. The likely cause is the number of information sets: in 60 million hands version 2 meets each of its information sets about 280 times on average, and `full` about 35, so most of `full`'s are barely trained. The tournament is saved as `runs/cfr-versions.json`.
+**What `full` showed.** The two parts cost more than they give. On 200 deals from seed 7001, `cfr-full` wins 44.0% of games against `cfr-v2` (40.0% to 48.1%) and 43.8% against `tuned-expert` (39.5% to 48.1%), where `cfr-v2` wins 46.2% (42.2% to 50.4%). Against all the others, the gap is widest in chica, where it wins 0.09 stones a hand and `cfr-v2` wins 0.32. The likely cause is the number of information sets: in 60 million hands version 2 meets each of its information sets about 280 times on average, and `full` about 35, so most of `full`'s are barely trained. The tournament is saved as `runs/cfr-versions.json`.
 
-**CFR as a blueprint.** The search agents read the others, play their moves and play out through a *blueprint*, until now always `tuned-expert`. With the `blueprint` option, a CFR policy takes its place everywhere: in weighing the worlds, where a move's likelihood is the probability the policy gives its kind; in playing the others' moves in the tree and every seat in the rollouts; and as the choice the agent starts from and leaves only when sure. The expert remains wherever the policy has nothing to say, and makes the discards, as in the abstraction. A CFR policy's information sets need the moves of the round, so worlds hand back the moves they replayed, and a search steps its games through a record of them.
+**CFR as a blueprint.** The search agents read the others, play their moves and play out through a *blueprint*, until now always `tuned-expert`. With the `blueprint` option, a CFR policy takes its place everywhere: in weighing the worlds, where a move's likelihood is the probability the policy gives its kind; in playing the others' moves in the tree and every seat in the rollouts; and as the choice the agent starts from and leaves only when sure. The expert remains wherever the policy has nothing to say, and makes the discards, as in the abstraction. A CFR policy's information sets need the moves of the round, so worlds hand back the moves they replayed, and a search steps its games through a record of them. `determinised-cfr` and `ismcts-cfr` are `determinised-chance` and `ismcts-chance` with `cfr-v2` as their blueprint.
+
+**What the blueprint showed.** A search is as good as its model of the others, against those the model fits. On 200 deals from seed 7001, 400 games each, at 0.1 s a decision for ISMCTS:
+
+| | Against the same search with the expert as blueprint | Against `cfr-v2` | Against `tuned-expert` |
+| --- | --- | --- | --- |
+| `determinised-cfr` | 68.8% (64.6% to 72.6%) | 55.5% (51.5% to 59.4%) | 43.2% (39.5% to 47.1%) |
+| `ismcts-cfr` | 65.5% (61.0% to 69.7%) | 54.0% (50.1% to 57.9%) | 38.8% (35.1% to 42.5%) |
+
+With the CFR policy as their model, both searches beat the same searches modelling the expert by a wide margin, and beat `cfr-v2` itself by a little: the policy that beat `ismcts-chance` in 63.7% of games (59.3% to 68.0%) no longer fools a search that expects it. Against the expert they lose, by 0.4 to 0.55 stones a hand in each of grande and chica. Modelling CFR, a search accepts nearly half the bets it is offered, 48% for both where the expert accepts 23%: it reads the others' moves as the policy would have made them, and the expert's come from other hands. The searches that model the expert beat it instead: `determinised-chance` in 76.8% of games (72.9% to 80.2%), `ismcts-chance` in 71.2% (67.0% to 75.1%).
+
+So the agents go round in a circle, as they did with version 1: the searches modelling the expert beat the expert, the CFR policy and the searches modelling it beat those searches, and the expert beats the searches modelling CFR, and holds `cfr-v2` itself about even, at 53.8% (49.6% to 57.8%). None is best against all, and a search that knew which kind of player it faced, or a blueprint that held its own against both, such as `cfr-rnr`, would be the next step. The full ranking of the search agents is in [Search agents ranked](#search-agents-ranked).
+
+### Search agents ranked
+
+Every search agent, the CFR policies and `tuned-expert` played each other on 200 deals from seed 7001, which none of their choices looked at: 55 pairings of 400 games, 22,000 games in all. ISMCTS searches for a fixed 0.1 s a decision; determinised Monte Carlo plays a fixed 100 worlds, so its time per decision is what that took. The pairings were played six at a time, one per core of a six-core machine, and merged into one tournament, `runs/search-0.4.json`, since every pairing plays the same deals.
+
+| Agent | Rating | 95% interval | Win rate against all | 95% interval | Stones per hand | Against `tuned-expert` | ms per decision |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `determinised-cfr` | 1556 | 1543 to 1570 | 58.8% | 56.7% to 60.7% | +1.40 | 43.2% (39.5% to 47.1%) | 47 |
+| `cfr-rnr` | 1545 | 1535 to 1558 | 57.0% | 55.3% to 58.8% | +1.04 | 72.2% (68.1% to 76.1%) | 0.1 |
+| `ismcts-cfr` | 1539 | 1527 to 1550 | 56.1% | 54.3% to 57.8% | +1.04 | 38.8% (35.1% to 42.5%) | 104 |
+| `cfr-v2` | 1538 | 1528 to 1552 | 55.9% | 53.9% to 57.8% | +1.00 | 46.2% (42.2% to 50.4%) | 0.2 |
+| `determinised-game` | 1515 | 1506 to 1528 | 52.4% | 50.9% to 53.9% | +0.17 | 75.5% (71.4% to 79.2%) | 286 |
+| `determinised` | 1493 | 1484 to 1504 | 48.9% | 47.3% to 50.5% | +0.08 | 74.0% (70.0% to 77.7%) | 48 |
+| `ismcts-game` | 1489 | 1477 to 1499 | 48.3% | 46.5% to 50.1% | −0.53 | 58.5% (54.2% to 62.7%) | 101 |
+| `ismcts-chance` | 1479 | 1469 to 1489 | 46.7% | 45.0% to 48.3% | −0.97 | 71.2% (67.0% to 75.1%) | 104 |
+| `determinised-chance` | 1473 | 1462 to 1483 | 45.8% | 44.1% to 47.5% | −1.36 | 76.8% (72.9% to 80.2%) | 49 |
+| `ismcts` | 1457 | 1447 to 1468 | 43.2% | 41.7% to 44.8% | −1.16 | 74.0% (69.8% to 77.8%) | 101 |
+| `tuned-expert` | 1415 | 1404 to 1427 | 37.0% | 35.2% to 38.8% | −1.25 | | 0.06 |
+
+The ranking is not an order of strength, since the agents go round in a circle:
+
+- **Every search that models the expert beats it**, from `ismcts-game` in 58.5% of games to `determinised-chance` in 76.8%, each with the whole interval above 50%. With a fixed time for each decision, `ismcts-chance`, the strongest search before the blueprint, beats it in 71.2% (67.0% to 75.1%).
+- **CFR beats those searches.** `cfr-v2` and the two searches modelling it win 52% to 69% of their games against every search that models the expert, and take the top of the ranking.
+- **The expert beats the searches modelling CFR**, `ismcts-cfr` in 61.3% of games and `determinised-cfr` in 56.8%, and holds `cfr-v2` about even, so it is last overall while beating two of the top four.
+- **`cfr-rnr` comes nearest to beating everyone.** It beats the expert in 72.2% of games and every search that models the expert, in 59.8% to 65.5%, at a tenth of a millisecond a decision. It loses only to the agents that play like `cfr-v2`: to `cfr-v2` itself in 56.8%, and to the searches modelling it in 58.8% and 62.0%.
+
+At these budgets ISMCTS is not ahead of determinised Monte Carlo: `ismcts-chance` and `determinised-chance` are even, at 53.5% (49.8% to 57.2%). The determinised agents' times were measured with six tournaments sharing the machine.
 
 ## Optimization
 
