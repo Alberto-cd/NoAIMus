@@ -76,7 +76,9 @@ def train_cfr(
         method="cfr",
         config=config,
         seed=seed,
-        settings={**asdict(settings), "abstraction": "tuned-expert"},
+        # The expert the abstraction discards and falls back as, beside the
+        # version of the abstraction, which it used to be logged in place of.
+        settings={**asdict(settings), "expert": "tuned-expert"},
         evaluation=evaluation or EvaluationSettings(),
     ) as log:
         trainer = RawCfr(

@@ -113,6 +113,7 @@ def test_a_run_logs_exploitability_checkpoints_and_evaluations(tmp_path: Path) -
     last = train_cfr(log, settings, seed=4, evaluation=evaluation)
     run = load_run(log)
     assert run.method == "cfr"
+    assert run.settings["abstraction"] == settings.abstraction
     assert [s.step for s in run.stats] == [0, 2_000, 4_000]
     assert all("exploitability" in s.values for s in run.stats)
     assert [c.step for c in run.checkpoints] == [0, 2_000, 4_000]
