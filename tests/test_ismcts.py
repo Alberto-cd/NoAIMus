@@ -3,6 +3,8 @@
 import time
 from dataclasses import astuple
 
+import pytest
+
 from noaimus._core import ismcts, win_chance
 from noaimus.agents import AGENTS, TUNED_EXPERT, ISMCTSAgent
 from noaimus.core import decode, position
@@ -93,3 +95,18 @@ def test_the_chance_objective_values_are_probabilities() -> None:
     observation = Environment(seed=3).observation()
     tried, _, _ = ismcts(position(observation), _parameters(), "chance", 50, None, [2])
     assert all(0 <= mean <= 1 for _, _, mean, _ in tried)
+
+
+def test_a_position_it_cannot_search_is_played_as_the_expert_would(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unsearchable(*args: object) -> None:
+        raise ValueError("the score does not follow from the moves")
+
+    monkeypatch.setattr("noaimus.agents.ismcts.ismcts", unsearchable)
+    agent = ISMCTSAgent(0, seconds=None, iterations=5)
+    expert = AGENTS["tuned-expert"](0)
+    for _, seen in _decisions(range(1)):
+        if len(seen.legal_actions) > 1:
+            assert agent.act(seen) == expert.act(seen)
+    assert agent.unsearched > 0
