@@ -21,6 +21,7 @@ from noaimus.agents.determinised import DeterminisedAgent
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
 from noaimus.agents.ismcts import ISMCTSAgent
+from noaimus.agents.neural import Network, NeuralAgent
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.env import Agent
 from noaimus.env.strength import Odds, odds, strength
@@ -51,6 +52,10 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "determinised-weighed": lambda seed: DeterminisedAgent(seed, confidence=None),
     "determinised-game": lambda seed: DeterminisedAgent(seed, objective="game"),
     "determinised-chance": lambda seed: DeterminisedAgent(seed, objective="chance"),
+    # A fifth of the worlds, for opponent pools that play many games.
+    "determinised-chance-20": lambda seed: DeterminisedAgent(
+        seed, worlds=20, objective="chance"
+    ),
     "ismcts": lambda seed: ISMCTSAgent(seed),
     "ismcts-game": lambda seed: ISMCTSAgent(seed, objective="game"),
     "ismcts-chance": lambda seed: ISMCTSAgent(seed, objective="chance"),
@@ -81,6 +86,7 @@ PARAMETRISED: dict[str, Callable[[Mapping[str, Any]], Callable[[int], Agent]]] =
     ),
     "expert": lambda params: lambda seed: ExpertAgent(ExpertParameters(**params), seed),
     "cfr": lambda params: _cfr_team(Path(params["policy"])),
+    "neural": lambda params: _neural_team(Path(params["policy"])),
 }
 
 
@@ -89,6 +95,11 @@ def _cfr_team(path: Path) -> Callable[[int], Agent]:
     # than a game takes to play.
     policy = RawPolicy.load(path)
     return lambda seed: CFRAgent(policy, seed)
+
+
+def _neural_team(path: Path) -> Callable[[int], Agent]:
+    network = Network.load(path)
+    return lambda seed: NeuralAgent(network, seed)
 
 
 # The parametrised agents a tuning run can search over: their default
@@ -115,6 +126,8 @@ __all__ = [
     "HandStrengthAgent",
     "HumanAgent",
     "ISMCTSAgent",
+    "Network",
+    "NeuralAgent",
     "Odds",
     "PassiveAgent",
     "RandomAgent",

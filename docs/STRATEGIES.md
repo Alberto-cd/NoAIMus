@@ -46,6 +46,17 @@ Points every RL agent has to address:
 - **Reward.** Train on a dense signal if needed, but always evaluate on game wins.
 - **Memory.** The betting history of the current hand carries information, so the agent needs it either in the observation or through a recurrent model.
 
+### Self-play
+
+`noaimus selfplay` trains a neural agent, `NeuralAgent`, by PPO against a pool of opponents, and logs the run for the dashboard. The network is a multilayer perceptron in PyTorch, two hidden layers of 256 rectified units by default, over the [observation encoding](ENVIRONMENT.md#encoding): its 195 named features in, and two heads out, a policy over the 60 actions and a value. It plays only legal actions, and of the bets only 2, 5 and 10 stones and órdago, a choice of its own that keeps the policy small. It draws each choice from its seed, so a game can be played again.
+
+- **The partner.** Both seats of the learner's pair play the same network, as two separate agents that share nothing at the table.
+- **Reward.** After each hand, the change in the pair's [chance of winning the game](#winning-chances) from the score it leaves, given to the last decision each seat made in it. Over a game these add up to the result, 1 or 0, less the chance at the start, which no decision changes: the policy is still trained for the game, but learns sooner which hands went well. The advantages are estimated by GAE (λ = 0.95), undiscounted.
+- **Memory.** The encoding sums up the hand's moves by seat and lance, so the network needs no recurrence.
+- **Opponents.** In half the games the learner plays the policy as it is, and then both pairs learn; in a fifth, one of the last 10 checkpoints; and in the rest, as often each, `tuned-expert`, `expert`, `cfr`, `determinised-chance-20` and `random-low`. `determinised-chance-20` is `determinised-chance` with 20 worlds in place of 100, since a search costs far more than the others: still about 15 times a game of `tuned-expert`.
+
+Each update plays 256 games in `--workers` processes and trains on their decisions for 4 epochs, with the PPO clip at 0.2, an entropy bonus of 0.01 and Adam at 3·10⁻⁴. A checkpoint is saved every 10,000 games, evaluated, and played against the 4 before it in a league; the dashboard shows the ratings of the checkpoints from the leagues, the pool, and the training statistics: the losses, the entropy, the approximate KL divergence, the share of clipped ratios, the explained variance of the values and the win rate in training against each opponent. Every process plays on one thread and the games come back in order, so a run is the same with any number of workers. On the development machine a run plays about 40 games a second on 6 workers at first; the games grow longer as the policy stops going órdago at random.
+
 ## Game-theoretic and search
 
 Methods that reason about what the opponents might hold instead of only learning from outcomes.

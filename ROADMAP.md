@@ -97,7 +97,7 @@ The agents turned out to go round in a circle, so no one agent is strongest agai
 ## 7. Reinforcement learning
 
 - [x] Observation encoding for neural agents, with named features so attributions can be read by a human
-- [ ] Self-play training loop, with search agents in the opponent pool
+- [x] Self-play training loop, with search agents in the opponent pool
 - [ ] At least one agent that beats the expert heuristic and the strongest search agent
 
 ## 8. Explainability
