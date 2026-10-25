@@ -79,8 +79,16 @@ PARAMETRISED: dict[str, Callable[[Mapping[str, Any]], Callable[[int], Agent]]] =
         lambda seed: HandStrengthAgent(Thresholds(**params))
     ),
     "expert": lambda params: lambda seed: ExpertAgent(ExpertParameters(**params), seed),
-    "cfr": lambda params: lambda seed: CFRAgent(Path(params["policy"]), seed),
+    "cfr": lambda params: _cfr_team(Path(params["policy"])),
 }
+
+
+def _cfr_team(path: Path) -> Callable[[int], Agent]:
+    # Loaded once for every agent built: a policy takes far longer to load
+    # than a game takes to play.
+    policy = RawPolicy.load(path)
+    return lambda seed: CFRAgent(policy, seed)
+
 
 # The parametrised agents a tuning run can search over: their default
 # parameters, and the values each may take.
