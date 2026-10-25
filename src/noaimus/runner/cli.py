@@ -233,6 +233,23 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="default: %(default)s",
     )
     learning.add_argument(
+        "--anneal",
+        action="store_true",
+        help="let the learning rate fall linearly to 0 over the run",
+    )
+    learning.add_argument(
+        "--separate-value",
+        action="store_true",
+        help="give the value hidden layers of its own, rather than the policy's",
+    )
+    for option, share, meaning in (
+        ("--self-play", selfplay.self_play, "the share of games against itself"),
+        ("--past", selfplay.past, "the share of games against past checkpoints"),
+    ):
+        learning.add_argument(
+            option, type=float, default=share, help=f"{meaning} (default: %(default)s)"
+        )
+    learning.add_argument(
         "--workers",
         type=int,
         default=os.cpu_count() or 1,
@@ -426,6 +443,10 @@ def learn(
             opponents=tuple(dict.fromkeys(args.opponents)),
             hidden=tuple(args.hidden),
             learning_rate=args.learning_rate,
+            anneal=args.anneal,
+            separate_value=args.separate_value,
+            self_play=args.self_play,
+            past=args.past,
         )
         evaluation = EvaluationSettings(
             opponents=tuple(dict.fromkeys(args.evaluation_opponents)),

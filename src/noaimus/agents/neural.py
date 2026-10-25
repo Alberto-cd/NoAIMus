@@ -23,6 +23,9 @@ from noaimus.env import (
     legal_mask,
 )
 
+# The networks of the runs described in docs/STRATEGIES.md, by name.
+NETWORKS = {"v1": Path(__file__).parent / "data" / "ppo-v1.pt"}
+
 # The bet sizes a network bets unless it is made with others, besides órdago.
 BETS = (2, 5, 10)
 # The hidden layers unless a network is made with others.
@@ -49,10 +52,17 @@ class Network(nn.Module):
     The hidden layers are rectified linear units. The policy head gives a logit
     for each of `ACTIONS`; the value head estimates what the rest of the game is
     worth to the seat that acts. The network plays only the bet sizes in `bets`,
-    besides órdago.
+    besides órdago. With `separate`, the value head has hidden layers of its own,
+    of the same sizes, rather than sharing the policy's.
     """
 
-    def __init__(self, hidden: Sequence[int] = HIDDEN, bets: Sequence[int] = BETS):
+    def __init__(
+        self,
+        hidden: Sequence[int] = HIDDEN,
+        bets: Sequence[int] = BETS,
+        *,
+        separate: bool = False,
+    ):
         super().__init__()
         if not hidden or min(hidden) < 1:
             raise ValueError("the network has at least one hidden layer")
@@ -60,12 +70,10 @@ class Network(nn.Module):
         self.bets = tuple(sorted(bets))
         if any(size not in range(2, 41) for size in self.bets):
             raise ValueError("a bet is of 2 to 40 stones")
-        layers: list[nn.Module] = []
-        width = len(FEATURES)
-        for size in self.hidden:
-            layers += [nn.Linear(width, size), nn.ReLU()]
-            width = size
-        self.body = nn.Sequential(*layers)
+        self.separate = separate
+        self.body = _body(self.hidden)
+        self.value_body = _body(self.hidden) if separate else None
+        width = self.hidden[-1]
         self.policy = nn.Linear(width, len(ACTIONS))
         self.value = nn.Linear(width, 1)
         # The policy starts near uniform over what it may play.
@@ -80,12 +88,17 @@ class Network(nn.Module):
 
     @classmethod
     def initial(
-        cls, seed: int, hidden: Sequence[int] = HIDDEN, bets: Sequence[int] = BETS
+        cls,
+        seed: int,
+        hidden: Sequence[int] = HIDDEN,
+        bets: Sequence[int] = BETS,
+        *,
+        separate: bool = False,
     ) -> "Network":
         """A new network, its weights drawn from `seed`."""
         with torch.random.fork_rng():
             torch.manual_seed(seed)
-            return cls(hidden, bets)
+            return cls(hidden, bets, separate=separate)
 
     def playable(self, mask: torch.Tensor) -> torch.Tensor:
         """The actions in a batch of legal masks that the network may play.
@@ -101,7 +114,8 @@ class Network(nn.Module):
         """For a batch: the log-probability of every action, and the values."""
         last = self.body(features)
         logits = self.policy(last).masked_fill(~self.playable(mask), _MASKED)
-        return torch.log_softmax(logits, dim=1), self.value(last)[:, 0]
+        valued = last if self.value_body is None else self.value_body(features)
+        return torch.log_softmax(logits, dim=1), self.value(valued)[:, 0]
 
     def save(self, path: Path) -> None:
         """Save the weights, with the names of the features and actions they
@@ -111,6 +125,7 @@ class Network(nn.Module):
             {
                 "hidden": list(self.hidden),
                 "bets": list(self.bets),
+                "separate": self.separate,
                 "features": list(FEATURES),
                 "actions": list(ACTIONS),
                 "weights": self.state_dict(),
@@ -123,9 +138,20 @@ class Network(nn.Module):
         saved: dict[str, Any] = torch.load(path, weights_only=True)
         if tuple(saved["features"]) != FEATURES or tuple(saved["actions"]) != ACTIONS:
             raise ValueError(f"{path} was trained for another encoding")
-        network = cls(saved["hidden"], saved["bets"])
+        # Networks saved before the option had their value share the body.
+        separate = bool(saved.get("separate", False))
+        network = cls(saved["hidden"], saved["bets"], separate=separate)
         network.load_state_dict(saved["weights"])
         return network
+
+
+def _body(hidden: Sequence[int]) -> nn.Sequential:
+    layers: list[nn.Module] = []
+    width = len(FEATURES)
+    for size in hidden:
+        layers += [nn.Linear(width, size), nn.ReLU()]
+        width = size
+    return nn.Sequential(*layers)
 
 
 class NeuralAgent(Agent):

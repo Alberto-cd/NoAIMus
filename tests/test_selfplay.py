@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import torch
 
-from noaimus.agents import PARAMETRISED, Network, NeuralAgent
+from noaimus.agents import AGENTS, PARAMETRISED, Network, NeuralAgent
 from noaimus.engine import Action, Envido, GameConfig
 from noaimus.env import Environment, encode, legal_mask
 from noaimus.runner.runs import EvaluationSettings, load_run
@@ -185,3 +185,38 @@ def test_a_run_is_the_same_with_any_number_of_workers(tmp_path: Path) -> None:
         runs.append(Network.load(last))
     for name, weight in runs[0].state_dict().items():
         assert torch.equal(runs[1].state_dict()[name], weight), name
+
+
+def test_a_separate_value_is_saved_and_loaded_whole(tmp_path: Path) -> None:
+    network = Network.initial(3, hidden=(16,), separate=True)
+    assert network.value_body is not None
+    network.save(tmp_path / "network.pt")
+    loaded = Network.load(tmp_path / "network.pt")
+    assert loaded.separate
+    for name, weight in network.state_dict().items():
+        assert torch.equal(loaded.state_dict()[name], weight)
+
+
+def test_an_annealed_run_lowers_its_learning_rate(tmp_path: Path) -> None:
+    settings = SelfPlaySettings(
+        games=24,
+        games_per_update=8,
+        checkpoint_every=100,
+        hidden=(16,),
+        opponents=("random",),
+        anneal=True,
+        separate_value=True,
+    )
+    train_selfplay(tmp_path / "run.jsonl", settings, seed=6, evaluation=EVALUATION)
+    rates = [s.values["learning rate"] for s in load_run(tmp_path / "run.jsonl").stats]
+    assert rates == pytest.approx([3e-4, 2e-4, 1e-4])
+
+
+def test_the_first_trained_network_plays_by_name() -> None:
+    agent = AGENTS["ppo-v1"](0)
+    environment = Environment(GameConfig(), 3)
+    while (seat := environment.current_player) is not None:
+        seen = environment.observation()
+        action = agent.act(seen) if seat == 0 else seen.legal_actions[0]
+        assert action in seen.legal_actions
+        environment.step(action)

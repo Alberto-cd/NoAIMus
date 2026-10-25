@@ -52,6 +52,8 @@ class SelfPlaySettings:
     # The network: its hidden layers, and the bet sizes it plays besides órdago.
     hidden: tuple[int, ...] = HIDDEN
     bets: tuple[int, ...] = BETS
+    # Whether the value has hidden layers of its own, rather than the policy's.
+    separate_value: bool = False
     # The opponents: a share of games against the policy as it is, which then
     # trains both pairs; a share against the latest `past_kept` checkpoints;
     # and the rest against the fixed `opponents`, each as often.
@@ -59,8 +61,9 @@ class SelfPlaySettings:
     past: float = 0.2
     past_kept: int = 10
     opponents: tuple[str, ...] = POOL
-    # PPO.
+    # PPO. With `anneal`, the learning rate falls linearly to 0 over the run.
     learning_rate: float = 3e-4
+    anneal: bool = False
     epochs: int = 4
     minibatch: int = 4096
     clip: float = 0.2
@@ -198,6 +201,7 @@ type _Task = tuple[
     Mapping[str, torch.Tensor],
     tuple[int, ...],
     tuple[int, ...],
+    bool,
     GameConfig,
     list[_Game],
 ]
@@ -207,8 +211,8 @@ _PAST: dict[str, Network] = {}
 
 
 def _play_chunk(task: _Task) -> list[_Played]:
-    weights, hidden, bets, config, games = task
-    network = Network(hidden, bets)
+    weights, hidden, bets, separate, config, games = task
+    network = Network(hidden, bets, separate=separate)
     network.load_state_dict(weights)
     played = []
     for game in games:
@@ -251,7 +255,14 @@ def _rollouts(
     def tasks(network: Network, config: GameConfig, games: list[_Game]) -> list[_Task]:
         weights = {k: v.detach().clone() for k, v in network.state_dict().items()}
         return [
-            (weights, network.hidden, network.bets, config, games[i : i + chunk])
+            (
+                weights,
+                network.hidden,
+                network.bets,
+                network.separate,
+                config,
+                games[i : i + chunk],
+            )
             for i in range(0, len(games), chunk)
         ]
 
@@ -407,7 +418,9 @@ def train_selfplay(
     """
     config = config or GameConfig()
     rng = random.Random(seed)
-    network = Network.initial(seed, settings.hidden, settings.bets)
+    network = Network.initial(
+        seed, settings.hidden, settings.bets, separate=settings.separate_value
+    )
     optimiser = torch.optim.Adam(network.parameters(), lr=settings.learning_rate)
     generator = torch.Generator().manual_seed(seed)
     past: list[Checkpoint] = []
@@ -454,12 +467,17 @@ def train_selfplay(
             playing = time.monotonic() - started
             trajectories = [t for p in played for t in p.trajectories]
             batch = batch_of(trajectories, settings.gae)
+            if settings.anneal:
+                rate = settings.learning_rate * (1 - step / settings.games)
+                for group in optimiser.param_groups:
+                    group["lr"] = rate
             stats = update(network, optimiser, batch, settings, generator)
             returns, values = batch.returns, batch.values
             stats["explained variance"] = 1 - float(
                 (returns - values).var() / returns.var().clamp(min=1e-8)
             )
             stats["decisions"] = float(len(batch.actions))
+            stats["learning rate"] = float(optimiser.param_groups[0]["lr"])
             stats["games per second"] = count / playing
             results: defaultdict[str, list[bool]] = defaultdict(list)
             for game in played:

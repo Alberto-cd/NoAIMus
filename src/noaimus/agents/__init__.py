@@ -21,7 +21,7 @@ from noaimus.agents.determinised import DeterminisedAgent
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
 from noaimus.agents.ismcts import ISMCTSAgent
-from noaimus.agents.neural import Network, NeuralAgent
+from noaimus.agents.neural import NETWORKS, Network, NeuralAgent
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.env import Agent
 from noaimus.env.strength import Odds, odds, strength
@@ -31,6 +31,12 @@ from noaimus.env.strength import Odds, odds, strength
 def _policy(version: str = "v2") -> RawPolicy:
     """A checked-in CFR policy, loaded once for all the agents that use it."""
     return RawPolicy.load(POLICIES[version])
+
+
+@cache
+def _network(version: str) -> Network:
+    """A checked-in neural network, loaded once for all the agents that use it."""
+    return Network.load(NETWORKS[version])
 
 
 # The agents that can be chosen by name. Each is built from a seed, which the
@@ -70,6 +76,8 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "cfr-v2": lambda seed: CFRAgent(_policy("v2"), seed),
     "cfr-rnr": lambda seed: CFRAgent(_policy("rnr"), seed),
     "cfr-full": lambda seed: CFRAgent(_policy("full"), seed),
+    # The neural agents, by the run that trained them.
+    "ppo-v1": lambda seed: NeuralAgent(_network("v1"), seed),
     "determinised-cfr": lambda seed: DeterminisedAgent(
         seed, objective="chance", blueprint=_policy()
     ),

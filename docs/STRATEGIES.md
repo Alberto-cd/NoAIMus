@@ -57,6 +57,23 @@ Points every RL agent has to address:
 
 Each update plays 256 games in `--workers` processes and trains on their decisions for 4 epochs, with the PPO clip at 0.2, an entropy bonus of 0.01 and Adam at 3·10⁻⁴. A checkpoint is saved every 10,000 games, evaluated, and played against the 4 before it in a league; the dashboard shows the ratings of the checkpoints from the leagues, the pool, and the training statistics: the losses, the entropy, the approximate KL divergence, the share of clipped ratios, the explained variance of the values and the win rate in training against each opponent. Every process plays on one thread and the games come back in order, so a run is the same with any number of workers. On the development machine a run plays about 40 games a second on 6 workers at first; the games grow longer as the policy stops going órdago at random.
 
+**The first run (`ppo-v1`).** `noaimus selfplay runs/ppo.jsonl --games 1000000 --checkpoint-every 25000 --workers 6 --seed 1 --evaluation-opponents tuned-expert expert cfr hand-strength random-low random passive`, with every other setting at its default, took 3.5 hours of training. Its last network is played as `ppo-v1`. Its whole log, 112 MB, is over the 100 MB GitHub takes in one file, since every evaluation and league keeps each of its games; the log kept in `runs/` holds every record but the evaluations and leagues of every other checkpoint, the last always kept. Later runs evaluate every other checkpoint to stay under the limit.
+
+| Games | Against `tuned-expert` | Against `expert` | Against `cfr` | Against `random` |
+| --- | --- | --- | --- | --- |
+| 0 | 8% | 10% | 20% | 58% |
+| 100,000 | 45% | 53% | 49% | 85% |
+| 500,000 | 50% | 53% | 49% | 61% |
+| 1,000,000 | 49% | 49% | 50% | 79% |
+
+Win rates are from the evaluations, 200 games against each opponent, so each is within about 7 points either way. The agent learned fast and then stood still: from 100,000 games on it plays the strongest agents about even and no better. It wins about 0.1 stones a hand from `tuned-expert`, yet not more games, so what it lacks is play for the game rather than for the hand; it goes órdago in pares four times as often as the experts and accepts 35% of the bets it is offered, against their 15 to 20%. Its value estimates explain under a tenth of the variance of what follows, which leaves its advantages noisy, and its policy turned nearly deterministic early, with an entropy about 0.2.
+
+**What the second run changes.** The options of `noaimus selfplay` keep the first run's settings unless given, so its log still says how it was trained. The second run, `runs/ppo-v2.jsonl`, adds:
+
+- `--separate-value`: the value gets hidden layers of its own, so that learning the worth of a score does not pull the policy's layers about;
+- `--self-play 0.3 --past 0.1`: six games in ten against the fixed opponents rather than three, so that it learns to beat them and not only itself, as the restricted Nash response did for CFR;
+- `--anneal --games-per-update 512`: the learning rate falls to 0 over the run, and each update learns from twice the games, to settle where the first run wandered.
+
 ## Game-theoretic and search
 
 Methods that reason about what the opponents might hold instead of only learning from outcomes.
