@@ -1,6 +1,6 @@
 # Environment design
 
-This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. The engine, the agent interface, the baseline agents, the game runner and the tournament are implemented; rewards and the framework adapters are a **proposal**, and the point under [Open decisions](#open-decisions) is still to be settled.
+This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. The engine, the agent interface, the baseline agents, the game runner, the tournament and the observation encoding are implemented; rewards and the framework adapters are a **proposal**, and the point under [Open decisions](#open-decisions) is still to be settled.
 
 ## Goals
 
@@ -52,7 +52,7 @@ Agents act one at a time. Two points of the rules need to be made sequential:
 
 ## Observations
 
-An observation is a structured, immutable object holding everything a player at the table would legitimately know. Encoding it as a vector for neural agents is left to milestone 7.
+An observation is a structured, immutable object holding everything a player at the table would legitimately know. Neural agents read it as a vector: see [Encoding](#encoding).
 
 | Item | Notes |
 | --- | --- |
@@ -86,6 +86,32 @@ When a hand ends, every agent is told what the table saw: the four hands, the st
 **Bet sizes are not restricted.** Every agent is offered every legal size, as a player at a real table is. An agent that finds the full range too hard to learn may limit itself to a few sizes, but that is its own choice and its own cost: all agents play the same game, and one that uses the whole range is not held back.
 
 Illegal actions are never offered: the list of legal actions is authoritative, and submitting any other action is an error rather than a penalty.
+
+## Encoding
+
+`noaimus.env.encoding` turns an observation into a vector of 195 numbers for neural agents, and the legal actions into a mask over a fixed list of 60 actions. Every number and every action has a name, in `FEATURES` and `ACTIONS`, so that an attribution over the vector, or a policy over the actions, can be read by a human: `named(encode(observation))` gives the features that are not zero, by name.
+
+The encoding is from the point of view of the seat that acts, and uses nothing but its observation. The other seats are named by where they sit from it: `next` speaks after it, then its `partner`, then `previous`. Every number is between 0 and 1: stones as a share of 40, cards of a rank as a share of 4, a move as a quarter, so a seat's moves in a lance count up to four.
+
+| Group | Features |
+| --- | --- |
+| Rules | 8 reyes; a target of 40 |
+| Seat | Its place from the mano: mano, second, third or postre |
+| Score | Each pair's stones, ours first |
+| Phase | Mus, discard, or the lance being bet |
+| Hand | The cards of each rank; the points; par, medias or duples; juego |
+| Strength | The hand's strength in each lance, as the hand-strength agent computes it |
+| Thrown | The cards of each rank this seat threw away in the hand |
+| Mus | Mus rounds played; each seat's cards discarded in the last round; who cut the mus |
+| Declared | Whether each of the others has pares and juego, once declared |
+| Lances | For each lance and each seat, its paso, envido, órdago, quiero and no quiero, and the stones it raised; and what the lance left in the pot |
+| Bet | Whether a bet is open, its stake, what it is worth if rejected, and whether it is an órdago |
+
+Cards are counted by rank, never by number or suit, so hands the rules cannot tell apart encode the same: in 8 reyes a 3 is counted as a king and a 2 as an as. The history of the hand is summed up as counts per seat and lance rather than kept in order; within a lance, the order can mostly be read back from the turn order, and a recurrent model can still be given the moves one at a time.
+
+The actions are `mus`, `no mus`, the 15 discards, `paso`, `envido 2` to `envido 40`, `órdago`, `quiero` and `no quiero`. A discard is named by the places of the cards it throws in the hand sorted from the highest rank down, `ordered_hand`, so `discard 1` always throws the highest card. `action_index` and `action_at` turn an action into its index and back, and `legal_mask` marks the legal ones.
+
+Once the strength tables are built, which takes a moment on first use, encoding an observation takes about 90 µs and its mask about 50 µs.
 
 ## Rewards
 
