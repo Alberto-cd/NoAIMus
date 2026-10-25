@@ -46,7 +46,13 @@ def report(tournament: Tournament) -> str:
             [
                 row,
                 *(
-                    "-" if row == column else f"{pairs[row, column].win_rate.value:.1%}"
+                    "-"
+                    if row == column
+                    # Tournaments merged from separate pairings may leave
+                    # some pairs unplayed.
+                    else ""
+                    if (row, column) not in pairs
+                    else f"{pairs[row, column].win_rate.value:.1%}"
                     for column in teams
                 ),
             ]
