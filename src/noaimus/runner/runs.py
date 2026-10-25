@@ -181,7 +181,7 @@ class RunLog:
         path.parent.mkdir(parents=True, exist_ok=True)
         # A log is never written over: it may hold a run that took hours.
         self._file: IO[str] = path.open("x", encoding="utf-8")
-        self._started = time.monotonic()
+        self._started = time.perf_counter()
         # The seconds spent on evaluations, which the run's times leave out.
         self._evaluating = 0.0
         self.config = config
@@ -223,17 +223,17 @@ class RunLog:
     @property
     def seconds(self) -> float:
         """The seconds spent training since the run started."""
-        return time.monotonic() - self._started - self._evaluating
+        return time.perf_counter() - self._started - self._evaluating
 
     @contextlib.contextmanager
     def aside(self) -> Iterator[None]:
         """Leave the time spent in the block out of the run's, as an
         evaluation's is: for measuring the agent rather than training it."""
-        started = time.monotonic()
+        started = time.perf_counter()
         try:
             yield
         finally:
-            self._evaluating += time.monotonic() - started
+            self._evaluating += time.perf_counter() - started
 
     def stats(self, step: int, values: Mapping[str, float]) -> Stats:
         stats = Stats(step, self.seconds, dict(values))
@@ -261,9 +261,9 @@ class RunLog:
 
     def evaluate(self, checkpoint: Checkpoint) -> Evaluation:
         """Play the checkpoint's evaluation tournament and log it."""
-        started = time.monotonic()
+        started = time.perf_counter()
         tournament = self.evaluation.play(checkpoint.team(), self.config)
-        self._evaluating += time.monotonic() - started
+        self._evaluating += time.perf_counter() - started
         evaluation = Evaluation(
             checkpoint.id, checkpoint.step, checkpoint.seconds, tournament
         )
@@ -286,7 +286,7 @@ class RunLog:
         """
         if not earlier:
             raise ValueError("a league takes at least one earlier checkpoint")
-        started = time.monotonic()
+        started = time.perf_counter()
         tournament = play_evaluation(
             checkpoint.team(),
             [other.team() for other in earlier],
@@ -295,7 +295,7 @@ class RunLog:
             seed=self.evaluation.seed,
             best_of=self.evaluation.best_of,
         )
-        self._evaluating += time.monotonic() - started
+        self._evaluating += time.perf_counter() - started
         league = League(checkpoint.id, checkpoint.step, checkpoint.seconds, tournament)
         self._write(
             {
