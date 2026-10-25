@@ -21,9 +21,9 @@ from noaimus.agents.determinised import DeterminisedAgent
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
 from noaimus.agents.ismcts import ISMCTSAgent
-from noaimus.agents.strength import Odds, odds, strength
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.env import Agent
+from noaimus.env.strength import Odds, odds, strength
 
 
 @cache

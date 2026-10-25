@@ -8,7 +8,6 @@ import random
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 
-from noaimus.agents.strength import strength
 from noaimus.engine import (
     Action,
     Discard,
@@ -25,6 +24,7 @@ from noaimus.engine import (
     rank,
 )
 from noaimus.env import Agent, Observation
+from noaimus.env.strength import strength
 
 # From this many stones at stake, no raise is made, and accepting takes a hand
 # worth raising with.
