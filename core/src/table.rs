@@ -12,9 +12,10 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
+use crate::blueprint::{Blueprint, Players};
 use crate::expert::Params;
 use crate::game::{Config, Game};
-use crate::search::{Objective, experts, play_out};
+use crate::search::{Objective, play_out};
 
 const HANDS: u32 = 128;
 
@@ -113,12 +114,9 @@ impl WinTable {
                 ..config
             };
             let mut game = Game::new(config, &key, None);
-            play_out(
-                &mut game,
-                &mut experts(params, [k, u32::from(ours) << 8 | u32::from(theirs)]),
-                0,
-                Objective::Stones,
-            );
+            let seeds = [k, u32::from(ours) << 8 | u32::from(theirs)];
+            let mut players = Players::new(Blueprint::Expert(params), seeds, &game, &[], 0);
+            play_out(&mut game, &mut players, 0, Objective::Stones);
             sum += match game.winner {
                 Some(0) => 1.0,
                 Some(_) => 0.0,

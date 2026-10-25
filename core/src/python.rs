@@ -8,6 +8,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::blueprint::Blueprint;
 use crate::cards::Hand;
 use crate::expert::{Expert, PARAMETERS, Params};
 use crate::game::{Action, Config, Game};
@@ -294,7 +295,7 @@ impl RawPosition {
             .position
             .world(&layout, &mut rng, None)
             .map_err(PyValueError::new_err)?;
-        Ok(RawGame { game })
+        Ok(RawGame { game: game.game })
     }
 }
 
@@ -304,7 +305,7 @@ impl RawPosition {
 /// "game"; `seconds`, if given, stops the search early. With `slip`, the deals are
 /// weighed by how well they explain the others' moves, as `evaluate` describes.
 #[pyfunction]
-#[pyo3(signature = (position, candidates, parameters, objective, worlds, seconds, seed_key, slip=None))]
+#[pyo3(signature = (position, candidates, parameters, objective, worlds, seconds, seed_key, slip=None, blueprint=None))]
 #[allow(clippy::too_many_arguments)]
 fn search(
     py: Python<'_>,
@@ -316,6 +317,7 @@ fn search(
     seconds: Option<f64>,
     seed_key: Vec<u32>,
     slip: Option<f64>,
+    blueprint: Option<PyRef<'_, RawPolicy>>,
 ) -> PyResult<Vec<Vec<f64>>> {
     if slip.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
         return Err(PyValueError::new_err("the slip is a probability"));
@@ -328,10 +330,18 @@ fn search(
         .collect::<PyResult<Vec<_>>>()?;
     let budget = seconds.map(std::time::Duration::from_secs_f64);
     let position = &position.position;
+    let policy = blueprint.as_ref().map(|b| &b.policy);
     py.detach(|| {
         let mut rng = Mt::from_key(&seed_key);
+        let blueprint = match policy {
+            Some(policy) => Blueprint::Cfr {
+                policy,
+                fallback: &params,
+            },
+            None => Blueprint::Expert(&params),
+        };
         evaluate(
-            position, &actions, &params, objective, worlds, budget, slip, &mut rng,
+            position, &actions, blueprint, objective, worlds, budget, slip, &mut rng,
         )
     })
     .map_err(PyValueError::new_err)
@@ -347,7 +357,7 @@ type SearchedRoot = (Vec<(u64, u32, f64, f64)>, usize, usize);
 /// the number of iterations run, and the number dropped because a node's action
 /// could not be played in the world dealt.
 #[pyfunction]
-#[pyo3(signature = (position, parameters, objective, iterations, seconds, seed_key, slip=None, bets=vec![2, 5], exploration=0.7))]
+#[pyo3(signature = (position, parameters, objective, iterations, seconds, seed_key, slip=None, bets=vec![2, 5], exploration=0.7, blueprint=None))]
 #[allow(clippy::too_many_arguments)]
 fn ismcts(
     py: Python<'_>,
@@ -360,14 +370,23 @@ fn ismcts(
     slip: Option<f64>,
     bets: Vec<u8>,
     exploration: f64,
+    blueprint: Option<PyRef<'_, RawPolicy>>,
 ) -> PyResult<SearchedRoot> {
     if slip.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
         return Err(PyValueError::new_err("the slip is a probability"));
     }
     let params = Params::from_values(&parameters);
+    let objective = objective_named(py, objective, &position.position, &params)?;
+    let policy = blueprint.as_ref().map(|b| &b.policy);
     let settings = crate::ismcts::Settings {
-        params,
-        objective: objective_named(py, objective, &position.position, &params)?,
+        blueprint: match policy {
+            Some(policy) => Blueprint::Cfr {
+                policy,
+                fallback: &params,
+            },
+            None => Blueprint::Expert(&params),
+        },
+        objective,
         exploration,
         iterations,
         budget: seconds.map(std::time::Duration::from_secs_f64),
@@ -429,6 +448,165 @@ fn win_chance(
     py.detach(|| win_table(eight, target, &params).chance(ours, theirs, mano_ours))
 }
 
+/// Monte Carlo CFR on the abstract hand of `cfr`, for the rules given and the
+/// expert whose discards and table of winning chances it uses.
+#[pyclass(module = "noaimus._core")]
+struct RawCfr {
+    trainer: crate::cfr::Trainer,
+}
+
+#[pymethods]
+impl RawCfr {
+    #[new]
+    /// `abstraction` is "v1", "v2" or "full"; `exploit`, the share of hands in
+    /// which the explorer's opponents play as the expert.
+    #[pyo3(signature = (eight, target, parameters, seed_key, threads=None, abstraction="v2", exploit=0.0))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        py: Python<'_>,
+        eight: bool,
+        target: u16,
+        parameters: [f64; PARAMETERS],
+        seed_key: Vec<u32>,
+        threads: Option<usize>,
+        abstraction: &str,
+        exploit: f64,
+    ) -> PyResult<Self> {
+        let abstraction = crate::cfr::Abstraction::named(abstraction)
+            .ok_or_else(|| PyValueError::new_err("the abstraction is v1, v2 or full"))?;
+        if !(0.0..=1.0).contains(&exploit) {
+            return Err(PyValueError::new_err("exploit is a share, between 0 and 1"));
+        }
+        let params = Params::from_values(&parameters);
+        let rules = py.detach(|| crate::cfr::Rules::new(eight, target, params, abstraction));
+        let threads = threads_or_all(threads);
+        Ok(Self {
+            trainer: crate::cfr::Trainer::new(rules, &seed_key, threads, exploit),
+        })
+    }
+
+    /// Train for `iterations` more hands.
+    fn train(&mut self, py: Python<'_>, iterations: u64) {
+        let trainer = &mut self.trainer;
+        py.detach(|| trainer.train(iterations));
+    }
+
+    #[getter]
+    fn iterations(&self) -> u64 {
+        self.trainer.iterations
+    }
+
+    #[getter]
+    fn infosets(&self) -> usize {
+        self.trainer.infosets()
+    }
+
+    /// The average strategy so far.
+    fn policy(&self) -> RawPolicy {
+        RawPolicy {
+            policy: self.trainer.policy(),
+        }
+    }
+
+    /// For each pair, the chance of winning of a best response to the average
+    /// strategy, trained for `iterations` hands and measured over `hands`; see
+    /// `cfr::exploitability`.
+    fn exploitability(
+        &self,
+        py: Python<'_>,
+        iterations: u64,
+        hands: u32,
+        seed_key: Vec<u32>,
+    ) -> (f64, f64) {
+        let trainer = &self.trainer;
+        let [a, b] = py.detach(|| {
+            let policy = trainer.policy();
+            crate::cfr::exploitability(
+                &trainer.rules,
+                &policy,
+                iterations,
+                hands,
+                &seed_key,
+                trainer.threads,
+            )
+        });
+        (a, b)
+    }
+}
+
+/// The threads to use: as many as asked, or one per core.
+fn threads_or_all(threads: Option<usize>) -> usize {
+    threads.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+}
+
+/// A policy for the abstract hand of `cfr`.
+#[pyclass(module = "noaimus._core")]
+struct RawPolicy {
+    policy: crate::cfr::Policy,
+}
+
+#[pymethods]
+impl RawPolicy {
+    /// The policy saved at `path`.
+    #[staticmethod]
+    fn load(path: std::path::PathBuf) -> PyResult<Self> {
+        let mut file = std::fs::File::open(&path)?;
+        let policy = crate::cfr::Policy::load(&mut std::io::BufReader::new(&mut file))?;
+        Ok(Self { policy })
+    }
+
+    fn save(&self, path: std::path::PathBuf) -> PyResult<()> {
+        let file = std::fs::File::create(&path)?;
+        let mut out = std::io::BufWriter::new(file);
+        self.policy.save(&mut out)?;
+        Ok(())
+    }
+
+    #[getter]
+    fn infosets(&self) -> usize {
+        self.policy.strategy.len()
+    }
+
+    /// The version of the abstraction the policy is for: "v1", "v2" or "full".
+    #[getter]
+    fn abstraction(&self) -> &'static str {
+        self.policy.abstraction.name()
+    }
+
+    /// For each pair, the chance of winning of a best response to this policy,
+    /// under the rules and expert given; see `cfr::exploitability`.
+    #[allow(clippy::too_many_arguments)]
+    fn exploitability(
+        &self,
+        py: Python<'_>,
+        eight: bool,
+        target: u16,
+        parameters: [f64; PARAMETERS],
+        iterations: u64,
+        hands: u32,
+        seed_key: Vec<u32>,
+    ) -> (f64, f64) {
+        let params = Params::from_values(&parameters);
+        let policy = &self.policy;
+        let [a, b] = py.detach(|| {
+            let rules = crate::cfr::Rules::new(eight, target, params, policy.abstraction);
+            let threads = threads_or_all(None);
+            crate::cfr::exploitability(&rules, policy, iterations, hands, &seed_key, threads)
+        });
+        (a, b)
+    }
+
+    /// What the seat whose position this is would play, as a code, drawn with
+    /// the seed given; None if the abstraction makes no choice there, as for a
+    /// discard, or the policy has never met the information set.
+    fn act(&self, position: &RawPosition, seed_key: Vec<u32>) -> PyResult<Option<u64>> {
+        let (game, moves, mus_rounds) = position.position.table().map_err(PyValueError::new_err)?;
+        let mut rng = Mt::from_key(&seed_key);
+        let action = crate::cfr::decide(&self.policy, &game, &moves, mus_rounds, &mut rng);
+        Ok(action.map(Action::code))
+    }
+}
+
 /// Play `games` games of uniformly random legal actions, for timing the engine.
 /// Returns the number of actions taken and of hands played.
 #[pyfunction]
@@ -464,6 +642,8 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(search, module)?)?;
     module.add_function(wrap_pyfunction!(ismcts, module)?)?;
     module.add_function(wrap_pyfunction!(win_chance, module)?)?;
+    module.add_class::<RawCfr>()?;
+    module.add_class::<RawPolicy>()?;
     module.add_function(wrap_pyfunction!(play_random, module)?)?;
     Ok(())
 }

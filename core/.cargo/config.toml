@@ -1,0 +1,4 @@
+# Build and test against the project's Python, which `uv sync` sets up in
+# .venv, so that cargo needs neither PYO3_PYTHON nor the system's libpython.
+[env]
+PYO3_PYTHON = { value = "../.venv/bin/python", relative = true }

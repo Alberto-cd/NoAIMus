@@ -1,5 +1,7 @@
 """The Rust core. See core/src/python.rs; use it through noaimus.core."""
 
+import os
+
 class RawGame:
     def __init__(
         self,
@@ -81,6 +83,7 @@ def search(
     seconds: float | None,
     seed_key: list[int],
     slip: float | None = None,
+    blueprint: RawPolicy | None = None,
 ) -> list[list[float]]: ...
 def ismcts(
     position: RawPosition,
@@ -92,6 +95,7 @@ def ismcts(
     slip: float | None = None,
     bets: list[int] = ...,
     exploration: float = 0.7,
+    blueprint: RawPolicy | None = None,
 ) -> tuple[list[tuple[int, int, float, float]], int, int]: ...
 def win_chance(
     eight: bool,
@@ -101,3 +105,43 @@ def win_chance(
     theirs: int,
     mano_ours: bool,
 ) -> float: ...
+
+class RawCfr:
+    def __init__(
+        self,
+        eight: bool,
+        target: int,
+        parameters: list[float],
+        seed_key: list[int],
+        threads: int | None = None,
+        abstraction: str = "v2",
+        exploit: float = 0.0,
+    ) -> None: ...
+    def train(self, iterations: int) -> None: ...
+    @property
+    def iterations(self) -> int: ...
+    @property
+    def infosets(self) -> int: ...
+    def policy(self) -> RawPolicy: ...
+    def exploitability(
+        self, iterations: int, hands: int, seed_key: list[int]
+    ) -> tuple[float, float]: ...
+
+class RawPolicy:
+    @staticmethod
+    def load(path: str | os.PathLike[str]) -> RawPolicy: ...
+    def save(self, path: str | os.PathLike[str]) -> None: ...
+    @property
+    def infosets(self) -> int: ...
+    @property
+    def abstraction(self) -> str: ...
+    def exploitability(
+        self,
+        eight: bool,
+        target: int,
+        parameters: list[float],
+        iterations: int,
+        hands: int,
+        seed_key: list[int],
+    ) -> tuple[float, float]: ...
+    def act(self, position: RawPosition, seed_key: list[int]) -> int | None: ...

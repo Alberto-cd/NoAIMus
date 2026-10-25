@@ -1,8 +1,10 @@
+import shutil
 from pathlib import Path
 
 import pytest
 
 from noaimus.agents import Thresholds
+from noaimus.agents.cfr import POLICIES
 from noaimus.engine import GameConfig, Kings
 from noaimus.runner import (
     EvaluationSettings,
@@ -309,3 +311,22 @@ def test_only_a_game_the_evaluation_played_is_played_again(tmp_path: Path) -> No
     ):
         with pytest.raises(LookupError):
             evaluation_game(read, checkpoint, opponent, seed, swapped)
+
+
+def test_a_game_cannot_be_played_again_without_the_checkpoints_policy(
+    tmp_path: Path,
+) -> None:
+    # As on a machine that has the run's log but not the checkpoint's policy.
+    policy = tmp_path / "step.policy"
+    shutil.copy(POLICIES["v1"], policy)
+    path = tmp_path / "run.jsonl"
+    with RunLog(
+        path, method="test", config=GameConfig(), seed=0, settings={}, evaluation=QUICK
+    ) as run:
+        run.evaluate(run.checkpoint(0, "cfr", {"policy": policy.as_posix()}))
+    read = load_run(path)
+    game = read.evaluations[0].tournament.pairings[0].matches[0].games[0]
+    evaluation_game(read, "step 0", "passive", game.seed, False)
+    policy.unlink()
+    with pytest.raises(LookupError, match="not on this machine"):
+        evaluation_game(read, "step 0", "passive", game.seed, False)

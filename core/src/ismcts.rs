@@ -7,22 +7,23 @@
 //! exactly when the seat could not tell them apart there, and the seat plans its
 //! later decisions in the hand knowing only what it would know then.
 //!
-//! The other three seats play as the expert, in the world dealt: partners and
-//! opponents are a model, not players the search optimises for. The tree covers
-//! the current hand; beyond it, and below the newest node, the experts play out.
+//! The other three seats play as the blueprint, the expert or a CFR policy, in
+//! the world dealt: partners and opponents are a model, not players the search
+//! optimises for. The tree covers the current hand; beyond it, and below the
+//! newest node, the blueprint plays out.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crate::expert::{Expert, Params};
+use crate::blueprint::{Blueprint, Players};
 use crate::game::{Action, Game};
 use crate::mt::Mt;
-use crate::search::{Objective, experts, play_out, sample, score};
-use crate::world::{Model, Position};
+use crate::search::{Objective, play_out, sample, score};
+use crate::world::{Model, Position, World};
 
 /// How a search is run.
-pub struct Settings {
-    pub params: Params,
+pub struct Settings<'a> {
+    pub blueprint: Blueprint<'a>,
     pub objective: Objective,
     /// The UCB1 exploration constant, for values scaled to about one unit.
     pub exploration: f64,
@@ -100,7 +101,7 @@ fn table(game: &Game, seat: u8) -> [u64; 2] {
 pub fn search(position: &Position, settings: &Settings, rng: &mut Mt) -> Result<Root, String> {
     let layout = position.layout()?;
     let model = settings.slip.map(|slip| Model {
-        params: &settings.params,
+        blueprint: settings.blueprint,
         slip,
     });
     // Stones are counted in units of about one lance's worth.
@@ -178,13 +179,20 @@ fn select(node: &Node, exploration: f64, scale: f64) -> usize {
 
 fn iterate(
     nodes: &mut Vec<Node>,
-    mut game: Game,
+    world: World,
     seat: u8,
     settings: &Settings,
     scale: f64,
     key: [u32; 2],
 ) -> bool {
-    let mut experts: [Expert; 4] = experts(&settings.params, key);
+    let mut game = world.game;
+    let mut players = Players::new(
+        settings.blueprint,
+        key,
+        &game,
+        &world.moves,
+        world.mus_rounds,
+    );
     let before = game.scores;
     let hand = game.hand_number;
     let mut path: Vec<(usize, usize)> = Vec::new();
@@ -205,7 +213,7 @@ fn iterate(
         let i = select(&nodes[at], settings.exploration, scale);
         path.push((at, i));
         let fresh = nodes[at].edges[i].visits == 0;
-        if game.step(nodes[at].edges[i].action).is_err() {
+        if players.step(&mut game, nodes[at].edges[i].action).is_err() {
             // The node's key missed something public that sets the legal
             // actions; this world teaches nothing about it.
             return false;
@@ -216,9 +224,11 @@ fn iterate(
             if player == seat || game.hand_number != hand {
                 break;
             }
-            let action = experts[player as usize].act(&game);
+            let action = players.act(&game);
             saw.push(seen(action));
-            game.step(action).expect("the expert plays legal actions");
+            players
+                .step(&mut game, action)
+                .expect("the blueprint plays legal actions");
         }
         let ended = game.current_player().is_none() || game.hand_number != hand;
         if ended || fresh {
@@ -236,7 +246,7 @@ fn iterate(
         };
         at = next;
     }
-    play_out(&mut game, &mut experts, hand, settings.objective);
+    play_out(&mut game, &mut players, hand, settings.objective);
     let value = score(&game, before, seat, settings.objective);
     for (node, edge) in path {
         nodes[node].visits += 1;

@@ -1,7 +1,9 @@
 //! The NoAIMus rules engine in Rust: the same games as the Python engine, fast
 //! enough to search and train with. See docs/ENVIRONMENT.md.
 
+pub mod blueprint;
 pub mod cards;
+pub mod cfr;
 pub mod expert;
 pub mod game;
 pub mod hands;

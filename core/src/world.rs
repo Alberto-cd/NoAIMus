@@ -7,8 +7,8 @@
 //! declared respected. The others' bets say nothing to it: every deal that fits the
 //! declarations is as likely as any other.
 
+use crate::blueprint::Blueprint;
 use crate::cards::{Card, DECK, Hand, pile_order};
-use crate::expert::{Params, policy};
 use crate::game::{Action, Config, Game};
 use crate::hands::{has_juego, pares, ranks, turn_order};
 use crate::mt::Mt;
@@ -56,6 +56,17 @@ pub struct Layout {
     unseen: Vec<Card>,
     /// The score when the current round began, before any rejected bet in it.
     start: [u16; 2],
+    /// The mus rounds played in full before the current one.
+    mus_rounds: usize,
+}
+
+/// A world dealt from a position: the game, at the seat's turn, the moves of
+/// its current round, and the mus rounds played before it.
+#[derive(Clone)]
+pub struct World {
+    pub game: Game,
+    pub moves: Vec<Move>,
+    pub mus_rounds: usize,
 }
 
 /// The cards of one world, before they are put into a game.
@@ -75,6 +86,7 @@ impl Position {
         let mut pile: Vec<Slot> = Vec::new();
         let mut stock = DECK - 16;
         let (mut own_rounds, mut thrown, mut round, mut round_pile) = (0, 0, 0, 0);
+        let mut mus_rounds = 0;
         for (i, &(seat, seen)) in self.history.iter().enumerate() {
             let Seen::Discarded(count) = seen else {
                 continue;
@@ -115,6 +127,7 @@ impl Position {
                     }
                 }
                 thrown = 0;
+                mus_rounds += 1;
                 round = i + 1;
                 round_pile = pile.len();
             }
@@ -147,11 +160,12 @@ impl Position {
             round_pile,
             unseen,
             start: [0, 0],
+            mus_rounds,
         };
         // The stones of the bets rejected in the round are the same in every world.
         let mut rng = Mt::from_key(&[0]);
         let deal = self.deal(&layout, &mut rng);
-        let (game, _) = self.replay(&layout, &deal, [0, 0], [0, 0], None)?;
+        let (game, _, _) = self.replay(&layout, &deal, [0, 0], [0, 0], None)?;
         let scored = |pair: usize| self.scores[pair].checked_sub(game.scores[pair]);
         layout.start = [
             scored(0).ok_or("the score is less than the round has given")?,
@@ -246,14 +260,19 @@ impl Position {
         layout: &Layout,
         rng: &mut Mt,
         model: Option<&Model>,
-    ) -> Result<(Game, f64), String> {
+    ) -> Result<(World, f64), String> {
         let deal = self.deal(layout, rng);
         let key = [rng.next_u32(), rng.next_u32()];
-        let (game, weight) = self.replay(layout, &deal, key, layout.start, model)?;
+        let (game, weight, moves) = self.replay(layout, &deal, key, layout.start, model)?;
         if game.scores != self.scores {
             return Err("the score does not follow from the moves".into());
         }
-        Ok((game, weight))
+        let world = World {
+            game,
+            moves,
+            mus_rounds: layout.mus_rounds,
+        };
+        Ok((world, weight))
     }
 
     /// Deal each seat the hand it has now and what it threw in the current round,
@@ -265,7 +284,7 @@ impl Position {
         key: [u32; 2],
         start: [u16; 2],
         model: Option<&Model>,
-    ) -> Result<(Game, f64), String> {
+    ) -> Result<(Game, f64, Vec<Move>), String> {
         let mut dealt: [Vec<Card>; 4] = deal.hands.map(|h| h.as_slice().to_vec());
         let mut thrown: [u64; 4] = [0; 4];
         let slots = &layout.pile[layout.round_pile..];
@@ -291,18 +310,23 @@ impl Position {
         };
         let mut game = Game::new(config, &key, Some(&stock));
         let mut weight = 1.0;
+        let mut moves: Vec<Move> = Vec::new();
         for &(seat, seen) in &self.history[layout.round..] {
             let action = match seen {
                 Seen::Act(action) => {
                     if let Some(model) = model
                         && seat != self.seat
                     {
-                        weight *= model.likelihood(&game, action);
+                        let mus_rounds = layout.mus_rounds;
+                        weight *= model
+                            .blueprint
+                            .likelihood(&game, action, &moves, mus_rounds, model.slip);
                     }
                     action
                 }
                 Seen::Discarded(_) => Action::Discard(thrown[seat as usize]),
             };
+            moves.push((seat, action, game.lance));
             game.step(action)
                 .map_err(|_| "the hand cannot be played again in this world")?;
         }
@@ -310,34 +334,32 @@ impl Position {
         if game.current_player() != Some(self.seat) {
             return Err("the world is not at the seat's turn".into());
         }
-        Ok((game, weight))
+        Ok((game, weight, moves))
+    }
+}
+
+/// A move of the current round: the seat, its action, and the lance it was made
+/// in, if any.
+pub type Move = (u8, Action, Option<crate::hands::Lance>);
+
+impl Position {
+    /// What the seat can see of the game when it is to act, as one world shows
+    /// it: the game, with hidden cards dealt at random, the moves of the current
+    /// round with their lances, and how many mus rounds were played before it.
+    pub fn table(&self) -> Result<(Game, Vec<Move>, usize), String> {
+        let layout = self.layout()?;
+        let mut rng = Mt::from_key(&[0]);
+        let deal = self.deal(&layout, &mut rng);
+        let (mut game, _, moves) = self.replay(&layout, &deal, [0, 0], layout.start, None)?;
+        game.scores = self.scores;
+        Ok((game, moves, layout.mus_rounds))
     }
 }
 
 /// How the others are taken to play, to judge how likely a world made them act as
 /// they did.
 pub struct Model<'a> {
-    pub params: &'a Params,
-    /// How likely a player is to do anything the model would not.
+    pub blueprint: Blueprint<'a>,
+    /// How likely a player is to do anything the blueprint would not.
     pub slip: f64,
-}
-
-impl Model<'_> {
-    /// How likely the player to act was to choose the action, as the model plays.
-    /// Bets of any size count as the same choice.
-    fn likelihood(&self, game: &Game, action: Action) -> f64 {
-        let kind = |a: Action| match a {
-            Action::Envido(_) => Action::Envido(0),
-            other => other,
-        };
-        let (chosen, bluff) = policy(self.params, game);
-        let p = if kind(action) == kind(chosen) {
-            1.0 - bluff
-        } else if bluff > 0.0 && kind(action) == Action::Envido(0) {
-            bluff
-        } else {
-            0.0
-        };
-        p.max(self.slip)
-    }
 }

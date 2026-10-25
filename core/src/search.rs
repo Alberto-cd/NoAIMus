@@ -3,16 +3,17 @@
 //!
 //! Every candidate is played in the same worlds, with the same seeds for the
 //! rollouts, so the differences between them are not lost in the noise of the
-//! deals. In every rollout all four seats play as the expert.
+//! deals. In every rollout all four seats play as the blueprint: the expert, or
+//! a CFR policy.
 
 use std::time::{Duration, Instant};
 
-use crate::expert::{Expert, Params};
+use crate::blueprint::{Blueprint, Players};
 use crate::game::{Action, Game};
 use crate::hands::pair_of;
 use crate::mt::Mt;
 use crate::table::WinTable;
-use crate::world::{Model, Position};
+use crate::world::{Layout, Model, Position, World};
 
 /// What a rollout is scored by, from the seat's pair's point of view.
 #[derive(Clone, Copy)]
@@ -29,15 +30,10 @@ pub enum Objective {
 // A game rollout that has not ended after this many hands counts as a draw.
 const MAX_HANDS: u32 = 200;
 
-/// The four experts of a rollout, each seeded from `key` and its seat.
-pub fn experts(params: &Params, key: [u32; 2]) -> [Expert; 4] {
-    [0, 1, 2, 3].map(|s| Expert::new(*params, &[key[0], key[1], s]))
-}
-
-/// Let the experts play on until the objective is decided: the end of hand
+/// Let the blueprint play on until the objective is decided: the end of hand
 /// `hand` for stones and chance, the end of the game for the game.
-pub fn play_out(game: &mut Game, experts: &mut [Expert; 4], hand: u32, objective: Objective) {
-    while let Some(player) = game.current_player() {
+pub fn play_out(game: &mut Game, players: &mut Players, hand: u32, objective: Objective) {
+    while game.current_player().is_some() {
         let over = match objective {
             Objective::Stones | Objective::Chance(_) => game.hand_number != hand,
             Objective::Game => game.hand_number - hand >= MAX_HANDS,
@@ -45,8 +41,10 @@ pub fn play_out(game: &mut Game, experts: &mut [Expert; 4], hand: u32, objective
         if over {
             break;
         }
-        let action = experts[player as usize].act(game);
-        game.step(action).expect("the expert plays legal actions");
+        let action = players.act(game);
+        players
+            .step(game, action)
+            .expect("the blueprint plays legal actions");
     }
 }
 
@@ -76,21 +74,6 @@ pub fn score(game: &Game, before: [u16; 2], seat: u8, objective: Objective) -> f
     }
 }
 
-/// Play the game out from here with the expert in every seat; its value to the
-/// pair of `seat`.
-pub fn rollout(
-    mut game: Game,
-    seat: u8,
-    objective: Objective,
-    params: &Params,
-    key: [u32; 2],
-) -> f64 {
-    let before = game.scores;
-    let hand = game.hand_number;
-    play_out(&mut game, &mut experts(params, key), hand, objective);
-    score(&game, before, seat, objective)
-}
-
 // With a model, how many deals are weighed for every world played.
 const PROPOSALS: usize = 10;
 
@@ -100,11 +83,11 @@ const PROPOSALS: usize = 10;
 /// costs the same however unlikely the moves were.
 pub fn sample(
     position: &Position,
-    layout: &crate::world::Layout,
+    layout: &Layout,
     model: Option<&Model>,
     count: usize,
     rng: &mut Mt,
-) -> Result<Vec<Game>, String> {
+) -> Result<Vec<World>, String> {
     let Some(model) = model else {
         return (0..count)
             .map(|_| Ok(position.world(layout, rng, None)?.0))
@@ -135,20 +118,20 @@ pub fn sample(
 /// `worlds` worlds, or fewer if `budget` runs out first, but always one.
 /// Without a `slip`, every deal that fits the declarations is as likely as any
 /// other; with one, deals are weighed by how well they explain the others' moves
-/// if they played as the expert in the rollouts, `slip` being the chance of a
-/// move it would not make; see `sample`.
+/// if they played as the blueprint, `slip` being the chance of a move it would
+/// not make; see `sample`.
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate(
     position: &Position,
     candidates: &[Action],
-    params: &Params,
+    blueprint: Blueprint,
     objective: Objective,
     worlds: usize,
     budget: Option<Duration>,
     slip: Option<f64>,
     rng: &mut Mt,
 ) -> Result<Vec<Vec<f64>>, String> {
-    let model = slip.map(|slip| Model { params, slip });
+    let model = slip.map(|slip| Model { blueprint, slip });
     let layout = position.layout()?;
     let start = Instant::now();
     let mut values = Vec::new();
@@ -164,10 +147,15 @@ pub fn evaluate(
             let key = [rng.next_u32(), rng.next_u32()];
             let mut row = Vec::with_capacity(candidates.len());
             for &action in candidates {
-                let mut game = world.clone();
-                game.step(action)
+                let mut game = world.game.clone();
+                let mut players =
+                    Players::new(blueprint, key, &game, &world.moves, world.mus_rounds);
+                let (before, hand) = (game.scores, game.hand_number);
+                players
+                    .step(&mut game, action)
                     .map_err(|_| format!("{action:?} is not legal here"))?;
-                row.push(rollout(game, position.seat, objective, params, key));
+                play_out(&mut game, &mut players, hand, objective);
+                row.push(score(&game, before, position.seat, objective));
             }
             values.push(row);
             played += 1;
