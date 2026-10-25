@@ -1,6 +1,6 @@
 [project]
 name = "noaimus"
-version = "0.3.0"
+version = "0.4.0"
 description = "AI agents that play Spanish mus"
 readme = "README.md"
 license = "MIT"
@@ -23,8 +23,24 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.12.15,<0.13.0"]
-build-backend = "uv_build"
+requires = ["maturin>=1.15,<2.0"]
+build-backend = "maturin"
+
+# The Rust core in core/ is built as the extension module noaimus._core.
+[tool.maturin]
+manifest-path = "core/Cargo.toml"
+python-source = "src"
+module-name = "noaimus._core"
+features = ["extension-module"]
+
+[tool.uv]
+# Rebuild the extension whenever the Rust sources change.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "core/Cargo.toml" },
+    { file = "core/Cargo.lock" },
+    { file = "core/src/**/*.rs" },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

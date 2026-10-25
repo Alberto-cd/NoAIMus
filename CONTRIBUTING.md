@@ -4,10 +4,10 @@ NoAIMus is at an early stage, so the most useful contributions right now are to 
 
 ## Setup
 
-The project uses Python 3.12 and [uv](https://docs.astral.sh/uv/).
+The project uses Python 3.12 and [uv](https://docs.astral.sh/uv/), and the rules engine also exists in Rust, which needs a stable [Rust toolchain](https://rustup.rs/) (`rustup default stable`).
 
 ```sh
-uv sync                     # create .venv and install the dev tools
+uv sync                     # create .venv, build the Rust core and install the dev tools
 uv run pre-commit install   # run the checks below on every commit
 ```
 
@@ -17,8 +17,11 @@ uv run pre-commit install   # run the checks below on every commit
 | `uv run ruff check` | Lints |
 | `uv run ruff format` | Formats |
 | `uv run mypy` | Type-checks, in strict mode |
+| `cargo test --manifest-path core/Cargo.toml` | Runs the Rust core's own tests |
+| `cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings` | Lints the Rust core |
+| `cargo fmt --manifest-path core/Cargo.toml` | Formats the Rust core |
 
-CI runs the same four checks on every pull request.
+CI runs all of these checks on every pull request. `uv sync` and `uv run` rebuild the core whenever its sources change. The cargo commands build against the Python in `.venv`, so run `uv sync` once before them.
 
 Code is formatted in the [Black](https://black.readthedocs.io/) style with its default line length of 88. The project formatter is `ruff format`, which reproduces Black's output, so editors set up with Black at its defaults produce the same result. Formatting is never discussed in review: run the formatter and commit what it produces.
 
@@ -27,6 +30,8 @@ Code is formatted in the [Black](https://black.readthedocs.io/) style with its d
 | Path | Contents |
 | --- | --- |
 | `src/noaimus/engine/` | Rules engine. Standard library only. |
+| `core/` | The rules engine in Rust, built as `noaimus._core` |
+| `src/noaimus/core/` | `FastGame`, the Rust core with the interface of the Python engine |
 | `src/noaimus/env/` | Agent interface, observation encoding, framework adapters |
 | `src/noaimus/agents/` | Strategies |
 | `src/noaimus/runner/` | Games, tournaments, logging, run logs |
@@ -39,6 +44,8 @@ Code is formatted in the [Black](https://black.readthedocs.io/) style with its d
 **The rules document is the specification.** [docs/RULES.md](docs/RULES.md) defines correct behaviour. If the engine and the document disagree, one of them has a bug; fix whichever is wrong, and never leave them out of step. A change to the rules changes the document and the engine together.
 
 **Every rule has a test.** Mus has many edge cases — ties by position, pares held by only one pair, the game ending mid-count. Each one needs a test that names the rule it checks.
+
+**The Rust core plays the same games.** The Python engine is the reference; the core in `core/` must agree with it on every state, from the same seed and actions, and a test plays both side by side to check it. A rule changes in both, in the same pull request.
 
 **The engine stays independent.** The rules engine must not depend on any RL or search framework, or on any other third-party package; a test enforces this. Framework code belongs in the wrapper layer described in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
 

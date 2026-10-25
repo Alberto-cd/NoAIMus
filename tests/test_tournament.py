@@ -1,5 +1,6 @@
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -327,6 +328,19 @@ def test_the_report_ranks_the_teams_and_states_how_it_was_played() -> None:
     assert any(
         line.split() == ["grande", "chica", "pares", "juego", "punto"] for line in lines
     )
+
+
+def test_the_report_leaves_blank_the_pairs_that_did_not_play() -> None:
+    # As a tournament merged from separate pairings may be.
+    full = small_tournament()
+    # Of three teams, the last two never meet: each beats one team, the first two.
+    partial = replace(full, pairings=full.pairings[:-1])
+    lines = report(partial).splitlines()
+    start = lines.index(next(x for x in lines if x.startswith("Head to head")))
+    rows = lines[start + 2 : start + 5]
+    first, *others = full.teams
+    win_rates = {row.split()[0]: row.count("%") for row in rows}
+    assert win_rates == {first: 2, **dict.fromkeys(others, 1)}
 
 
 def test_the_tournament_command_compares_the_agents(

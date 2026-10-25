@@ -20,5 +20,14 @@ htmlcov/
 .vscode/
 .idea/
 
-# Training runs
-runs/
+# Training runs. Their logs and saved tournaments are kept, so the dashboard
+# shows them on any machine; a policy is kept only when added with -f. See
+# "Keeping runs" in docs/STRATEGIES.md.
+runs/**
+!runs/**/
+!runs/**/*.jsonl
+!runs/**/*.json
+
+# Rust
+core/target/
+src/noaimus/*.so

@@ -1,6 +1,6 @@
 # Environment design
 
-This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. The engine, the agent interface, the baseline agents, the game runner and the tournament are implemented; rewards and the framework adapters are a **proposal**, and the points under [Open decisions](#open-decisions) are still to be settled.
+This document describes how the game in [RULES.md](RULES.md) becomes a simulation that agents can play. The engine, the agent interface, the baseline agents, the game runner and the tournament are implemented; rewards and the framework adapters are a **proposal**, and the point under [Open decisions](#open-decisions) is still to be settled.
 
 ## Goals
 
@@ -26,6 +26,7 @@ Agents talk to the environment through the project's own interface, not through 
 | Layer | Responsibility |
 | --- | --- |
 | Rules engine | Game state, legal actions, transitions, scoring. No dependencies on RL frameworks. |
+| Rust core | The rules engine again, compiled, for search and training. See [Engine performance](#engine-performance). |
 | Environment wrapper | Exposes the engine through the agent interface, encodes observations, and hosts the framework adapters. |
 | Agents | Map an observation and a set of legal actions to an action. |
 | Runner | Plays games and tournaments, logs results. |
@@ -159,13 +160,31 @@ Every chart has its values in a table under it. Clicking a point of a chart open
 
 - **Following a run.** While a run's log has no `end` record, the page checks it every few seconds and draws it again when it has changed, keeping the place on the page, the tables left open and the checkpoint chosen. Unless one was chosen, the latest evaluation is shown. A run that dies without logging how it ended looks the same as one still going, so the page says when the log last changed.
 - **Comparing runs.** Other runs, or the same run with other seeds, can be drawn on the same charts as the one shown: their win rate and stones per hand against all the reference opponents or against one of them, and the training statistics they all log. A run keeps its colour while others are added or removed. Curves are only comparable between runs evaluated with the same settings and rules, and the page warns when they were not.
-- **Replaying games.** An evaluation lists the games of its first deals against each opponent, both ways round. Any of them is played again from its seed, which gives the very game of the evaluation, and opens in Replay with every hand face up. Only a game the evaluation played can be asked for. The opponents of an evaluation only play the checkpoint, so an evaluation is shown from the checkpoint's side: its win rate and stones against all the opponents and against each, its lances and its way of playing, but no ranking. The address names the file shown and the runs compared with it, as `#dashboard/<file>?compare=<run>,<run>`, so a view can be bookmarked.
+- **Replaying games.** An evaluation lists the games of its first deals against each opponent, both ways round. Any of them is played again from its seed, which gives the very game of the evaluation, and opens in Replay with every hand face up. Only a game the evaluation played can be asked for, and only if the checkpoint's agent can be built on this machine: a run's log is kept in git but most of its policies are not (see [Keeping runs](STRATEGIES.md#keeping-runs)), and the page says so when one is missing. The opponents of an evaluation only play the checkpoint, so an evaluation is shown from the checkpoint's side: its win rate and stones against all the opponents and against each, its lances and its way of playing, but no ranking. The address names the file shown and the runs compared with it, as `#dashboard/<file>?compare=<run>,<run>`, so a view can be bookmarked.
 
 The app uses the standard library only: `http.server` on the Python side, and plain HTML, CSS and JavaScript with no build step on the page.
+
+## Engine performance
+
+Search and training play far more hands than a tournament, so the rules engine also exists in Rust, in `core/`, built as the extension module `noaimus._core`. `noaimus.core.FastGame` wraps it in the interface of the Python engine's `Game`, and plays the very same games: the core reimplements Python's Mersenne Twister and `shuffle`, so a seed deals the same cards, and the same actions lead to the same states. Tests play both engines side by side from random seeds, rules and starting scores, comparing the whole state after every action, the stock and the discard pile included.
+
+The Python engine stays the specification: it is the one to read, and a rule changes there and in the core together. The environment, the runner and the browser app use it; search agents use the core.
+
+Beyond `Game`'s interface, the core gives search what it needs: a copy of a game that costs almost nothing, and a way to deal the hidden cards differently, to try out one way they might lie. Code that needs speed works on `FastGame.raw` with actions as integer codes, since turning every legal action into a Python object costs more than the step itself.
+
+Measured on one core of the development machine, playing uniformly random legal actions:
+
+| | Actions per second | Hands per second | Copying a game |
+| --- | --- | --- | --- |
+| Python engine | 74,000 | 6,500 | 3,200 per second, with `deepcopy` |
+| `FastGame`, from Python | 150,000 | 13,000 | |
+| Core, with integer codes from Python | 720,000 | | 5.8 million per second |
+| Core, from Rust | 1,500,000 | 130,000 | |
+
+So a search agent should play its rollouts inside the core rather than step it from Python. The core therefore also holds what search needs to do so: a copy of the expert heuristic, checked to make the same decisions as `ExpertAgent` from the same parameters and seed, and worlds, which deal the cards a seat has not seen from what its observation shows; see [STRATEGIES.md](STRATEGIES.md#determinised-monte-carlo).
 
 ## Open decisions
 
 | Decision | Options | Notes |
 | --- | --- | --- |
 | Señas | Not modelled, or an optional signalling channel between partners | Changes the game substantially; best treated as a later experiment. |
-| Engine performance | Pure high-level implementation, or a vectorised / compiled core | Decide once the first search or training runs show how many hands per second are needed. |

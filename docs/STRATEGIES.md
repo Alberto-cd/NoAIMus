@@ -1,6 +1,6 @@
 # Strategies
 
-This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is mostly a plan: only the rule-based baselines, the evaluation, tuning and one tuned agent are implemented.
+This document lists the strategies NoAIMus plans to implement, how the trainable ones are trained, and how all of them are compared. It is partly a plan: the rule-based baselines, the evaluation, tuning, one tuned agent and the determinised Monte Carlo agents are implemented.
 
 A strategy is anything that, given what a player can see and the legal actions, picks an action. See [ENVIRONMENT.md](ENVIRONMENT.md) for what an agent observes and can do.
 
@@ -57,6 +57,186 @@ Methods that reason about what the opponents might hold instead of only learning
 | Information-set MCTS | Tree search over information sets rather than fully known states | Handles hidden information more soundly; expensive per decision |
 
 The full game is too large to solve directly, mostly because the score is part of the state. Practical options are to solve single hands at a fixed score, or to abstract the game (group similar hands, restrict raise sizes).
+
+Search runs on the [Rust core](ENVIRONMENT.md#engine-performance), which plays the same games as the Python engine, and holds a copy of the expert that makes the same decisions as `ExpertAgent` from the same parameters and seed, for playouts.
+
+### Determinised Monte Carlo
+
+`determinised`, `determinised-game` and `determinised-chance` decide by trying each action in many deals of the cards they cannot see:
+
+1. **Deal a world.** The cards the agent has not seen are dealt at random to the other hands, the stock and the discard pile, as many to each as the moves of the hand leave there. A world respects the pares and juego the others declared, and is played up to the agent's turn again, so it matches the real game in everything the agent can see.
+2. **Read the others' moves.** Each world is weighed by how likely the others' moves in the current round were, had they held the hands dealt to them and played as the expert: who asked for mus and who cut it, and every bet, call and pass. A move the expert would not make keeps a small probability, the *slip* (0.1). Ten worlds are dealt and weighed for every one played, and those played are drawn from them by weight.
+3. **Play every candidate out.** Each legal action is played in the same worlds, and then all four seats play as the tuned expert: to the end of the hand for `determinised`, scored in stones won less stones lost; to the end of the game for `determinised-game`, scored by whether it is won; and to the end of the hand for `determinised-chance`, scored by the [chance of winning the game](#winning-chances) from the score it leaves. Only bets of 2 and 5 stones are tried, besides órdago.
+4. **Leave the expert only when sure.** The agent plays what the tuned expert would, unless the action that did best beats it by more than two standard errors, deal by deal.
+
+Each decision plays 100 worlds. Each step was needed. Against `tuned-expert`, on 200 deals from seed 6001 (400 games), `determinised` won:
+
+| Version | Win rate | 95% interval | What went wrong |
+| --- | --- | --- | --- |
+| Uniform deals, best average | 34.5% | 30.6% to 38.6% | It dealt the others random hands even after they bet, so it accepted 87% of bets and went órdago with 19% of its own |
+| Deals weighed by the others' moves | 43.0% | 38.8% to 47.3% | The best of noisy averages is most often the action whose outcomes vary most: it still went órdago with 18% of its bets |
+| Leaving the expert only when sure | 48.2% | 43.8% to 52.7% | Nothing yet: this is `determinised` |
+
+`determinised-game` uses the same steps with the other objective. Played together with `tuned-expert` on 200 deals from seed 7001, which none of the choices above looked at, 400 games between each two:
+
+| Team | Rating | 95% interval | Win rate | 95% interval | Stones per hand | ms per decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| determinised-game | 1582 | 1566 to 1597 | 67.0% | 63.9% to 70.0% | +2.38 | 98 |
+| determinised | 1471 | 1455 to 1486 | 44.0% | 40.8% to 47.2% | −1.35 | 28 |
+| tuned-expert | 1447 | 1432 to 1463 | 39.0% | 36.0% to 42.0% | −1.19 | 0.02 |
+
+Head to head, `determinised-game` beats `tuned-expert` in 75.5% of games (71.1% to 79.5%) and `determinised` in 58.5% (53.6% to 63.2%); `determinised` and `tuned-expert` are even, at 46.5% (41.7% to 51.4%).
+
+Playing for the game rather than the hand's stones is what makes the difference. The two agents see the same worlds and make the same kind of choice, but stones are a poor measure of an órdago, which is worth the game and scores no more than the stones the winners still needed, and of any bet near the end of a game, when a stone more or less can decide it. `determinised-game` accepts 42% of bets against `determinised`'s 62%, and goes órdago less, at 8% of its bets against 12%.
+
+The first two versions are kept as `determinised-uniform` and `determinised-weighed`, so that they can be played against the rest.
+
+`determinised-chance` came after these, with the [table of winning chances](#winning-chances): on the deals of seed 6001 it beats `tuned-expert` in 75.2% of games (71.4% to 78.7%) at 43 ms a decision, as well as `determinised-game` does at less than half its time.
+
+All three share the limits of the method. They assume everyone, themselves included, plays as the tuned expert after this decision, so they cannot plan a bluff or see what their own moves give away, and they read the others' moves only through that same model: an opponent who plays otherwise is read wrongly. Each decision takes tens of milliseconds where the expert takes hundredths.
+
+### Winning chances
+
+What a hand's result is worth depends on the score: two stones are nothing at 5 to 5 and the game at 38 to 30. The *chance* objective plays a rollout only to the end of the hand and reads, from a table, the chance of winning the game from the score it leaves, so a search gets the value of playing for the game at the cost of playing for the hand.
+
+The table holds, for every score below the target and with the next mano in either pair, the chance of winning when all four seats play as the tuned expert. It is built backwards from the target: every hand scores at least one stone, since grande is always worth one to someone, so a hand from a score leads only to higher totals. From each score the experts play 128 hands, and the chance there is the mean of what each led to: the game won or lost in it, or the chance at the score it left. It takes about 7 seconds on 8 threads, once per process, and is built for the rules and rollout parameters in use.
+
+Each entry is the mean of 128 hands, so it is noisy, but the game is the same for both pairs and the table agrees with itself: a pair's chance from a score and the other pair's from the same score seen the other way round add up to 1 within 0.014 on average. At 0 to 0 the pair with the mano wins 49%; at 10 to 0, 76%; at 30 to 20, 83%.
+
+### Information-set MCTS
+
+`ismcts`, `ismcts-game` and `ismcts-chance` search a tree of their own decisions in the rest of the hand:
+
+1. **Deal a world**, weighed by the others' moves, as determinised Monte Carlo does.
+2. **Walk the tree in it.** At each of its own decisions the agent chooses an action by UCB1, and between them the other three seats play as the tuned expert, holding the cards the world dealt them. A node is what the agent has seen by then: the others' moves as the table saw them, the lance and who declared pares and juego, and its own hand after each draw. Worlds share a node exactly when the agent could not tell them apart there, so it plans its later decisions in the hand, a bet now and what to do if raised, knowing only what it would know then.
+3. **Play out below the tree**, with the tuned expert in every seat, and score as the objective says: stones for `ismcts`, the game for `ismcts-game`, the [winning chance](#winning-chances) for `ismcts-chance`. Every edge on the path gets the value.
+4. **Leave the expert only when sure.** The agent plays the action tried most if its mean beats that of the tuned expert's choice by more than two standard errors, and the expert's choice otherwise.
+
+It searches for 0.1 s per decision, about 1,000 iterations with stones and 1,900 with the winning chance, but only 350 when every rollout plays to the end of the game. Its partners and opponents are a model, not players it optimises for, so like determinised Monte Carlo it reads the others only through the expert.
+
+On the deals of seed 6001, 400 games each, its win rate against `tuned-expert` went:
+
+| Version | `ismcts` | `ismcts-game` | `ismcts-chance` |
+| --- | --- | --- | --- |
+| Most visited action | 62.3% | 53.0% | 67.0% |
+| Leaving the expert only when sure | 68.5% | | 70.5% |
+
+The versions without the anchor of step 4 are kept as `ismcts-unanchored` and `ismcts-chance-unanchored`. Rolling out to the end of the game leaves it too few iterations, and the winning chance fixes that. Without the anchor of step 4 it went órdago with a fifth of its bets, accepted seven bets in ten and asked for mus a third as often as anyone else: choosing the best of noisy averages at each of its own decisions makes the lines with most of them look better than they are. With it, `ismcts-chance` and `determinised-chance` are even on the same deals, at 51.7% (48.0% to 55.4%).
+
+On 200 deals from seed 7001, which none of these choices looked at, 400 games each, `ismcts-chance` beats `tuned-expert` in 73.0% of games (69.0% to 76.6%), searching for a fixed 0.1 s a decision, and `determinised-chance` in 53.2% (49.4% to 57.0%): a little ahead, though not surely.
+
+### Counterfactual regret minimisation
+
+`cfr` plays a policy that Monte Carlo CFR found for an abstraction of one hand, trained with `noaimus cfr`, which logs the run for the dashboard; wherever the policy has nothing to say, the agent plays as `tuned-expert`. The abstraction has versions, and every one is kept: the code plays any of them, a policy file says which it is for, and the checked-in policies are in `src/noaimus/agents/data/`, `cfr-v1.policy` and so on. `cfr-v1`, `cfr-v2`, `cfr-rnr` and `cfr-full` play them by name, and `cfr` is `cfr-v2`.
+
+| Agent | Abstraction | Trained by | Information sets |
+| --- | --- | --- | --- |
+| `cfr-v1` | version 1 | CFR, 30 million hands | 125,739 |
+| `cfr-v2`, `cfr` | version 2 | CFR, 60 million hands | 216,382 |
+| `cfr-rnr` | version 2 | a restricted Nash response, 60 million hands | |
+| `cfr-full` | version 2 with the pot and earlier bets | CFR, 60 million hands | 1,687,856 |
+
+Each is trained again by `noaimus cfr` with its `--abstraction` and `--exploit`, the iterations and `--seed 1`; the runs are below.
+
+**The abstraction (version 1).** The abstract game is the real hand with fewer choices, all of them legal moves of the real game, so a policy for it plays the real game as it is:
+
+- the mus is asked for at most once a hand; in the next mus round the hand is cut
+- cards are thrown as the expert throws them
+- every bet is of 2 stones, and a bet is raised at most once in a lance; órdago, quiero and no quiero are as they are
+
+Each seat has its own information sets, from its own cards only, never its partner's: its seat from the mano and the score, in three bands of stones still needed for each pair; in the mus round, its hand's worth in stones (as the expert counts it, 10 bands) and how many asked for mus before it; in a lance, its hand's strength there against one random hand (8 bands), which of the others take part, the moves of the lance so far, each as its kind and whether its own pair or the others made it, and the stones earlier lances left in the pot (3 bands). It forgets everything else, so it does not recall perfectly.
+
+**Scoring and training.** A hand is drawn with a random score and mano, and scored by the [chance of winning the game](#winning-chances) from where it leaves the score, so the policy plays for the game; partners share that value and opponents have its complement. Training is external-sampling Monte Carlo CFR with regret matching+: in each hand one seat, in turn, explores all its actions while the other three play the current strategy. The policy is the average strategy.
+
+**Exploitability.** At each checkpoint a best response for each pair is trained by the same method against the policy held fixed, for 400,000 hands, and then plays 40,000 against it, picking at each information set the action with the most regret. Exploitability is how far the two best responses' chances of winning add up above 1. Since the response is trained only for a while and is confined to the same abstraction, this is a lower bound on the policy's exploitability in the abstraction, and says nothing of what the abstraction itself gives away.
+
+**The run.** `noaimus cfr runs/cfr.jsonl --iterations 30000000 --checkpoint-every 3000000 --seed 1` took 42 minutes of training on one thread, at about 12,000 hands a second, and met 125,739 information sets; the policy file is 1.9 MB.
+
+| Hands | Exploitability | Win rate in its evaluation against `expert` |
+| --- | --- | --- |
+| 0 | 0.456 | 61.5% |
+| 3,000,000 | 0.021 | 42.0% |
+| 9,000,000 | 0.004 | 41.0% |
+| 12,000,000 | −0.002 | 40.0% |
+| 21,000,000 | −0.011 | 46.5% |
+| 30,000,000 | −0.014 | 49.0% |
+
+At step 0 the policy has nothing, so the agent is `tuned-expert`. The exploitability falls fast and then below zero: from about 12 million hands on, a best response trained for 400,000 hands can no longer beat the policy at all, so below about 0.01 the estimate measures the response's budget, not the policy. A best response trained ten times longer, for 4 million hands, finds +0.015 in the last policy, where the shorter one found −0.010.
+
+**What it showed.** The policy is hard to exploit inside its abstraction and weak in the real game, which is what an abstraction can cost. On 200 deals from seed 7001 it wins 44.0% of games against `tuned-expert` (39.9% to 48.2%), losing 0.28 stones a hand in grande and 0.22 in chica, where the abstraction is crudest, while holding its own in pares and juego. It cuts the mus far too often, asking for it 22% of the time where `tuned-expert` asks 65%, which a single mus round invites, and it accepts 47% of bets against 20%. As an equilibrium it does not exploit weak players either: it beats `random` in 71.5% of games, where `tuned-expert` beats it in 89.5%.
+
+Yet it beats `ismcts-chance`, the agent that beats `tuned-expert` in three games out of four, in 61.5% of games on the same deals (57.3% to 65.5%). The search reads the others and plays its rollouts as if they were `tuned-expert`; the CFR policy plays very differently, cutting the mus three times as often and accepting more bets, so the search reads it wrongly and is exploited. The three go round in a circle: `tuned-expert` beats `cfr`, `ismcts-chance` beats `tuned-expert`, and `cfr` beats `ismcts-chance`. A search is only as good as its model of the others.
+
+**The abstraction (version 2).** Version 2 refines what version 1 lost most by:
+
+- the mus is asked for in at most two rounds, where version 1 cut the hand after one
+- bets are of 2 or 5 stones, still raised at most once in a lance; a real bet of 2 or 3 stones counts as one of 2, a larger one as one of 5
+- hands are told apart by 16 strength bands in grande and chica, which every hand plays, and 8 in the other lances
+- in place of the lance's whole sequence of moves, a seat sees what they leave: up to two bets, each its size and which pair made it, and what its partner did in the lance (nothing yet, passed or declined); and which pair cut the mus
+
+Every part of an information set multiplies the others. A first draft also kept what earlier lances left in the pot and which pairs bet in them, and met 1.2 million information sets in its first million hands, still growing. Measured one part at a time, the score multiplied their number by 7, the strength by 6.7, the lance's bets by 4.6, and the pot and the earlier bets by 2.4 and 2.3; those last two were dropped, as the parts least likely to change a decision, and version 2 settles at about 216,000 information sets, under twice version 1's.
+
+**Training on every core.** Version 2's training plays hands in batches of 65,536, each against the strategy as it stood when the batch began, in chunks of 1,024 that run side by side; each chunk's updates are added to the table in the order of the chunks, and each hand is drawn from its own number. So a run is the same on any number of threads, which a test checks. The table is split into 64 shards by key, so that the updates of a batch are added by every thread at once, and kept in single precision. On the development machine, a laptop with four cores and eight threads, it trains about 9,500 hands a second, against 4,900 on one thread.
+
+**A restricted Nash response.** CFR looks for an equilibrium, which defends but does not try to win the most against anyone in particular: against the tuned expert it gains little. With `--exploit p`, in a share *p* of the training hands, drawn from each hand's own generator, the exploring seat's opponents play as `tuned-expert`, bluffs included and with every choice of the real game, instead of the strategy being learned. The policy learns to beat the expert where it can while still having to hold its own against the rest of the time's opponents, which keeps it hard to exploit; *p* sets the balance, from plain CFR at 0 to a best response to the expert at 1. `cfr-rnr` is trained with *p* = 0.5.
+
+**Version 2 with everything (`full`).** The two parts version 2 dropped to stay small, what earlier lances left in the pot and which pairs bet in them, are kept in `full`, trained for as many hands as version 2: the comparison of the two shows what the parts are worth for the information sets they cost.
+
+`noaimus cfr runs/cfr-full.jsonl --abstraction full --iterations 60000000 --checkpoint-every 6000000 --seed 1` took 1 hour 36 minutes of training on a machine with twelve threads, at about 10,200 hands a second, and met 1,687,856 information sets, nearly eight times version 2's; the policy file is 26 MB. Its log is kept in `runs/` (see [Keeping runs](#keeping-runs)).
+
+| Hands | Exploitability | Information sets | Win rate in its evaluation against `expert` |
+| --- | --- | --- | --- |
+| 0 | 0.373 | 0 | 62.0% |
+| 6,000,000 | −0.020 | 1,539,945 | 39.0% |
+| 12,000,000 | −0.038 | 1,596,882 | 41.0% |
+| 24,000,000 | −0.058 | 1,642,246 | 44.0% |
+| 36,000,000 | −0.055 | 1,664,724 | 38.0% |
+| 48,000,000 | −0.058 | 1,678,686 | 40.0% |
+| 60,000,000 | −0.065 | 1,687,856 | 40.0% |
+
+Nothing improves after about 24 million hands, and the best response's budget is far behind: its estimate is below zero from the first checkpoint on.
+
+**What `full` showed.** The two parts cost more than they give. On 200 deals from seed 7001, `cfr-full` wins 44.0% of games against `cfr-v2` (40.0% to 48.1%) and 43.8% against `tuned-expert` (39.5% to 48.1%), where `cfr-v2` wins 46.2% (42.2% to 50.4%). Against all the others, the gap is widest in chica, where it wins 0.09 stones a hand and `cfr-v2` wins 0.32. The likely cause is the number of information sets: in 60 million hands version 2 meets each of its information sets about 280 times on average, and `full` about 35, so most of `full`'s are barely trained. The tournament is saved as `runs/cfr-versions.json`.
+
+**CFR as a blueprint.** The search agents read the others, play their moves and play out through a *blueprint*, until now always `tuned-expert`. With the `blueprint` option, a CFR policy takes its place everywhere: in weighing the worlds, where a move's likelihood is the probability the policy gives its kind; in playing the others' moves in the tree and every seat in the rollouts; and as the choice the agent starts from and leaves only when sure. The expert remains wherever the policy has nothing to say, and makes the discards, as in the abstraction. A CFR policy's information sets need the moves of the round, so worlds hand back the moves they replayed, and a search steps its games through a record of them. `determinised-cfr` and `ismcts-cfr` are `determinised-chance` and `ismcts-chance` with `cfr-v2` as their blueprint.
+
+**What the blueprint showed.** A search is as good as its model of the others, against those the model fits. On 200 deals from seed 7001, 400 games each, at 0.1 s a decision for ISMCTS:
+
+| | Against the same search with the expert as blueprint | Against `cfr-v2` | Against `tuned-expert` |
+| --- | --- | --- | --- |
+| `determinised-cfr` | 68.8% (64.6% to 72.6%) | 55.5% (51.5% to 59.4%) | 43.2% (39.5% to 47.1%) |
+| `ismcts-cfr` | 65.5% (61.0% to 69.7%) | 54.0% (50.1% to 57.9%) | 38.8% (35.1% to 42.5%) |
+
+With the CFR policy as their model, both searches beat the same searches modelling the expert by a wide margin, and beat `cfr-v2` itself by a little: the policy that beat `ismcts-chance` in 63.7% of games (59.3% to 68.0%) no longer fools a search that expects it. Against the expert they lose, by 0.4 to 0.55 stones a hand in each of grande and chica. Modelling CFR, a search accepts nearly half the bets it is offered, 48% for both where the expert accepts 23%: it reads the others' moves as the policy would have made them, and the expert's come from other hands. The searches that model the expert beat it instead: `determinised-chance` in 76.8% of games (72.9% to 80.2%), `ismcts-chance` in 71.2% (67.0% to 75.1%).
+
+So the agents go round in a circle, as they did with version 1: the searches modelling the expert beat the expert, the CFR policy and the searches modelling it beat those searches, and the expert beats the searches modelling CFR, and holds `cfr-v2` itself about even, at 53.8% (49.6% to 57.8%). None is best against all, and a search that knew which kind of player it faced, or a blueprint that held its own against both, such as `cfr-rnr`, would be the next step. The full ranking of the search agents is in [Search agents ranked](#search-agents-ranked).
+
+### Search agents ranked
+
+Every search agent, the CFR policies and `tuned-expert` played each other on 200 deals from seed 7001, which none of their choices looked at: 55 pairings of 400 games, 22,000 games in all. ISMCTS searches for a fixed 0.1 s a decision; determinised Monte Carlo plays a fixed 100 worlds, so its time per decision is what that took. The pairings were played six at a time, one per core of a six-core machine, and merged into one tournament, `runs/search-0.4.json`, since every pairing plays the same deals.
+
+| Agent | Rating | 95% interval | Win rate against all | 95% interval | Stones per hand | Against `tuned-expert` | ms per decision |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `determinised-cfr` | 1556 | 1543 to 1570 | 58.8% | 56.7% to 60.7% | +1.40 | 43.2% (39.5% to 47.1%) | 47 |
+| `cfr-rnr` | 1545 | 1535 to 1558 | 57.0% | 55.3% to 58.8% | +1.04 | 72.2% (68.1% to 76.1%) | 0.1 |
+| `ismcts-cfr` | 1539 | 1527 to 1550 | 56.1% | 54.3% to 57.8% | +1.04 | 38.8% (35.1% to 42.5%) | 104 |
+| `cfr-v2` | 1538 | 1528 to 1552 | 55.9% | 53.9% to 57.8% | +1.00 | 46.2% (42.2% to 50.4%) | 0.2 |
+| `determinised-game` | 1515 | 1506 to 1528 | 52.4% | 50.9% to 53.9% | +0.17 | 75.5% (71.4% to 79.2%) | 286 |
+| `determinised` | 1493 | 1484 to 1504 | 48.9% | 47.3% to 50.5% | +0.08 | 74.0% (70.0% to 77.7%) | 48 |
+| `ismcts-game` | 1489 | 1477 to 1499 | 48.3% | 46.5% to 50.1% | −0.53 | 58.5% (54.2% to 62.7%) | 101 |
+| `ismcts-chance` | 1479 | 1469 to 1489 | 46.7% | 45.0% to 48.3% | −0.97 | 71.2% (67.0% to 75.1%) | 104 |
+| `determinised-chance` | 1473 | 1462 to 1483 | 45.8% | 44.1% to 47.5% | −1.36 | 76.8% (72.9% to 80.2%) | 49 |
+| `ismcts` | 1457 | 1447 to 1468 | 43.2% | 41.7% to 44.8% | −1.16 | 74.0% (69.8% to 77.8%) | 101 |
+| `tuned-expert` | 1415 | 1404 to 1427 | 37.0% | 35.2% to 38.8% | −1.25 | | 0.06 |
+
+The ranking is not an order of strength, since the agents go round in a circle:
+
+- **Every search that models the expert beats it**, from `ismcts-game` in 58.5% of games to `determinised-chance` in 76.8%, each with the whole interval above 50%. With a fixed time for each decision, `ismcts-chance`, the strongest search before the blueprint, beats it in 71.2% (67.0% to 75.1%).
+- **CFR beats those searches.** `cfr-v2` and the two searches modelling it win 52% to 69% of their games against every search that models the expert, and take the top of the ranking.
+- **The expert beats the searches modelling CFR**, `ismcts-cfr` in 61.3% of games and `determinised-cfr` in 56.8%, and holds `cfr-v2` about even, so it is last overall while beating two of the top four.
+- **`cfr-rnr` comes nearest to beating everyone.** It beats the expert in 72.2% of games and every search that models the expert, in 59.8% to 65.5%, at a tenth of a millisecond a decision. It loses only to the agents that play like `cfr-v2`: to `cfr-v2` itself in 56.8%, and to the searches modelling it in 58.8% and 62.0%.
+
+At these budgets ISMCTS is not ahead of determinised Monte Carlo: `ismcts-chance` and `determinised-chance` are even, at 53.5% (49.8% to 57.2%). The determinised agents' times were measured with six tournaments sharing the machine.
 
 ## Optimization
 
@@ -151,6 +331,20 @@ Times are the seconds spent training, counted from the start of the run without 
 ### Evaluation during training
 
 Every few checkpoints, the checkpoint plays a fixed tournament against the reference opponents: every baseline by default, each on 100 deals played twice with the seats swapped. The opponents do not play each other. The deals come from the evaluation's own seed, not the run's, so every run evaluated with the same settings plays the same deals and their curves can be compared directly. The tournament is kept whole in the log, so the dashboard can compute any metric of [Evaluation](#evaluation) from it, and any of its games can be played again.
+
+### Keeping runs
+
+Runs are trained on one machine and looked at on others, so the repository keeps what the dashboard needs and leaves out what is only bulky:
+
+| Kept | Where | Why |
+| --- | --- | --- |
+| Every run log (`.jsonl`) and saved tournament (`.json`) | `runs/`, and the directories below it | Every chart and table of the dashboard is drawn from them; git compresses a log about tenfold |
+| The last policy of a run worth keeping, added with `git add -f` | `runs/`, where its checkpoint names it | The games of its last evaluation can be played again |
+| The same policy, under the run's name, with an entry in `AGENTS` and `POLICIES` | `src/noaimus/agents/data/` | It can be played, watched and put in tournaments by name |
+
+The other policies stay on the machine that trained them; `.gitignore` leaves out every file in `runs/` but logs and tournaments. A run checkpoints ten policies, which for `full` would be about 60 MB in git for each run, and a file committed stays in the history and in every clone for good, even once deleted. Without them, a run's curves and evaluations are all on every machine, but only the games of checkpoints whose policy is there can be played again; the dashboard says so for the others. The same policy in two places costs nothing, since git keeps a file once. GitHub refuses a file over 100 MB, so a policy that grows past that would need Git LFS.
+
+Two machines that both train should give their runs different names, so that no log is written on both.
 
 ## Evaluation
 

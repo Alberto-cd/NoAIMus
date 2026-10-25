@@ -2,8 +2,11 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
+from functools import cache
+from pathlib import Path
 from typing import Any
 
+from noaimus._core import RawPolicy
 from noaimus.agents.baselines import (
     Distribution,
     HandStrengthAgent,
@@ -13,11 +16,21 @@ from noaimus.agents.baselines import (
     exponential,
     uniform,
 )
+from noaimus.agents.cfr import POLICIES, CFRAgent
+from noaimus.agents.determinised import DeterminisedAgent
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
+from noaimus.agents.ismcts import ISMCTSAgent
 from noaimus.agents.strength import Odds, odds, strength
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.env import Agent
+
+
+@cache
+def _policy(version: str = "v2") -> RawPolicy:
+    """A checked-in CFR policy, loaded once for all the agents that use it."""
+    return RawPolicy.load(POLICIES[version])
+
 
 # The agents that can be chosen by name. Each is built from a seed, which the
 # deterministic ones ignore.
@@ -28,6 +41,36 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "hand-strength": lambda seed: HandStrengthAgent(),
     "expert": lambda seed: ExpertAgent(),
     "tuned-expert": lambda seed: ExpertAgent(TUNED_EXPERT, seed),
+    "determinised": lambda seed: DeterminisedAgent(seed),
+    # The determinised agent as it was developed: first with every deal that fits
+    # the declarations as likely, then with deals weighed by the others' moves,
+    # both playing the best average.
+    "determinised-uniform": lambda seed: DeterminisedAgent(
+        seed, slip=None, confidence=None
+    ),
+    "determinised-weighed": lambda seed: DeterminisedAgent(seed, confidence=None),
+    "determinised-game": lambda seed: DeterminisedAgent(seed, objective="game"),
+    "determinised-chance": lambda seed: DeterminisedAgent(seed, objective="chance"),
+    "ismcts": lambda seed: ISMCTSAgent(seed),
+    "ismcts-game": lambda seed: ISMCTSAgent(seed, objective="game"),
+    "ismcts-chance": lambda seed: ISMCTSAgent(seed, objective="chance"),
+    # ISMCTS as it was developed, playing the action it tried most.
+    "ismcts-unanchored": lambda seed: ISMCTSAgent(seed, confidence=None),
+    "ismcts-chance-unanchored": lambda seed: ISMCTSAgent(
+        seed, objective="chance", confidence=None
+    ),
+    "cfr": lambda seed: CFRAgent(_policy(), seed),
+    # The CFR policies by the version of their abstraction.
+    "cfr-v1": lambda seed: CFRAgent(_policy("v1"), seed),
+    "cfr-v2": lambda seed: CFRAgent(_policy("v2"), seed),
+    "cfr-rnr": lambda seed: CFRAgent(_policy("rnr"), seed),
+    "cfr-full": lambda seed: CFRAgent(_policy("full"), seed),
+    "determinised-cfr": lambda seed: DeterminisedAgent(
+        seed, objective="chance", blueprint=_policy()
+    ),
+    "ismcts-cfr": lambda seed: ISMCTSAgent(
+        seed, objective="chance", blueprint=_policy()
+    ),
 }
 
 # The agents that take parameters, which a tuning run searches over and a
@@ -37,7 +80,16 @@ PARAMETRISED: dict[str, Callable[[Mapping[str, Any]], Callable[[int], Agent]]] =
         lambda seed: HandStrengthAgent(Thresholds(**params))
     ),
     "expert": lambda params: lambda seed: ExpertAgent(ExpertParameters(**params), seed),
+    "cfr": lambda params: _cfr_team(Path(params["policy"])),
 }
+
+
+def _cfr_team(path: Path) -> Callable[[int], Agent]:
+    # Loaded once for every agent built: a policy takes far longer to load
+    # than a game takes to play.
+    policy = RawPolicy.load(path)
+    return lambda seed: CFRAgent(policy, seed)
+
 
 # The parametrised agents a tuning run can search over: their default
 # parameters, and the values each may take.
@@ -55,11 +107,14 @@ __all__ = [
     "PARAMETRISED",
     "TUNABLE",
     "TUNED_EXPERT",
+    "CFRAgent",
+    "DeterminisedAgent",
     "Distribution",
     "ExpertAgent",
     "ExpertParameters",
     "HandStrengthAgent",
     "HumanAgent",
+    "ISMCTSAgent",
     "Odds",
     "PassiveAgent",
     "RandomAgent",
