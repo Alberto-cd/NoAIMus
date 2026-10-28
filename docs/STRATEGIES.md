@@ -74,6 +74,37 @@ Win rates are from the evaluations, 200 games against each opponent, so each is 
 - `--self-play 0.3 --past 0.1`: six games in ten against the fixed opponents rather than three, so that it learns to beat them and not only itself, as the restricted Nash response did for CFR;
 - `--anneal --games-per-update 512`: the learning rate falls to 0 over the run, and each update learns from twice the games, to settle where the first run wandered.
 
+**The second run (`ppo-v2`).** `noaimus selfplay runs/ppo-v2.jsonl --games 1000000 --games-per-update 512 --checkpoint-every 25000 --evaluate-every 2 --self-play 0.3 --past 0.1 --anneal --separate-value --workers 6 --seed 1`, evaluated against the same opponents as the first, took 3.4 hours of training. Its log is kept in `runs/`, and its last network is played as `ppo-v2`. A first attempt stopped after 210,000 games, when `determinised-chance-20` met a position it could not deal a world for; the search agents now play their usual choice there (see [Determinised Monte Carlo](#determinised-monte-carlo)), and the run was played again from the start.
+
+| Games | Against `tuned-expert` | Against `expert` | Against `cfr` | Against `random` |
+| --- | --- | --- | --- | --- |
+| 0 | 8% | 10% | 20% | 58% |
+| 250,000 | 49% | 52% | 49% | 85% |
+| 500,000 | 47% | 57% | 53% | 48% |
+| 1,000,000 | 61% | 53% | 48% | 44% |
+
+It learned more slowly than the first run but kept improving against the experts to the end, where the first stood still. Its values explain about 0.11 of the variance, against 0.08, and its policy stayed more mixed, with an entropy about 0.45. It plays more like the experts: it goes órdago in 0.5% to 2.5% of its turns in each lance, and accepts 22% of the bets it is offered.
+
+**What the trained agents showed.** On 200 deals from seed 7001, which training never used, 400 games each, the two networks against the strongest agents of every kind, searches at 0.1 s a decision as in [Search agents ranked](#search-agents-ranked). The tournaments are in `runs/rl/`.
+
+| `ppo-v2` against | Win rate | 95% interval | Stones per hand |
+| --- | --- | --- | --- |
+| `ismcts-chance` | 78.8% | 74.6% to 82.4% | +5.51 |
+| `determinised-chance` | 74.5% | 70.3% to 78.3% | +5.49 |
+| `ismcts-cfr` | 62.7% | 58.5% to 66.8% | +2.14 |
+| `determinised-cfr` | 59.5% | 55.3% to 63.6% | +1.77 |
+| `tuned-expert` | 59.0% | 55.2% to 62.7% | +0.47 |
+| `expert` | 55.2% | 51.7% to 58.7% | +0.38 |
+| `cfr-rnr` | 49.8% | 45.9% to 53.6% | −0.25 |
+| `cfr` | 48.5% | 44.5% to 52.5% | −0.13 |
+| `ppo-v1` | 44.8% | 41.2% to 48.3% | −0.33 |
+
+`ppo-v1` beats `ismcts-chance` in 70.5% of games (66.6% to 74.1%) and `determinised-chance` in 71.5% (67.3% to 75.3%).
+
+`ppo-v2` beats both experts and every search agent, `determinised-cfr`, the first of the search ranking, included, each with the whole interval above 50%: the first agent to do so. The searches read the others as the expert or `cfr-v2` would play, and a network that plays like neither is read wrongly, the more so the more the search trusts its model. It holds the CFR policies even, and loses to `ppo-v1`, so the circle of [Search agents ranked](#search-agents-ranked) is not broken, only widened.
+
+It has a weakness the strong agents do not find: in its evaluations it beats `random` in only 44% of games, where `ppo-v1` beats it in 79% and `tuned-expert` in 89.5%. It folds to most bets, and a player who bets with anything takes the stones it leaves. Training against more of the fixed opponents taught it to beat them, and `random`, which it never trained against, is unlike all of them; `random-low`, which it did, bets far less. Adding `random` to the pool, or a best response trained against the network, would show how much a player who set out to exploit it could take.
+
 ## Game-theoretic and search
 
 Methods that reason about what the opponents might hold instead of only learning from outcomes.

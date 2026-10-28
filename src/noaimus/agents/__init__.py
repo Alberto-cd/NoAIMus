@@ -78,6 +78,7 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "cfr-full": lambda seed: CFRAgent(_policy("full"), seed),
     # The neural agents, by the run that trained them.
     "ppo-v1": lambda seed: NeuralAgent(_network("v1"), seed),
+    "ppo-v2": lambda seed: NeuralAgent(_network("v2"), seed),
     "determinised-cfr": lambda seed: DeterminisedAgent(
         seed, objective="chance", blueprint=_policy()
     ),

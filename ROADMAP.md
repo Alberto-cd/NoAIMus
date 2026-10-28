@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 6 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 7 are done; the rest have not been started.
 
 ## Releases
 
@@ -98,7 +98,9 @@ The agents turned out to go round in a circle, so no one agent is strongest agai
 
 - [x] Observation encoding for neural agents, with named features so attributions can be read by a human
 - [x] Self-play training loop, with search agents in the opponent pool
-- [ ] At least one agent that beats the expert heuristic and the strongest search agent
+- [x] At least one agent that beats the expert heuristic and the strongest search agent
+
+`ppo-v2`, trained by self-play with PPO, beats `tuned-expert` in 59.0% of games (55.2% to 62.7%), `expert` in 55.2% (51.7% to 58.7%) and `determinised-cfr`, the first of the search ranking, in 59.5% (55.3% to 63.6%), on deals not used in training; it holds the CFR policies even and loses to the first network, `ppo-v1`. See [Self-play](docs/STRATEGIES.md#self-play).
 
 ## 8. Explainability
 

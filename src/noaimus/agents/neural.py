@@ -24,7 +24,10 @@ from noaimus.env import (
 )
 
 # The networks of the runs described in docs/STRATEGIES.md, by name.
-NETWORKS = {"v1": Path(__file__).parent / "data" / "ppo-v1.pt"}
+NETWORKS = {
+    version: Path(__file__).parent / "data" / f"ppo-{version}.pt"
+    for version in ("v1", "v2")
+}
 
 # The bet sizes a network bets unless it is made with others, besides órdago.
 BETS = (2, 5, 10)
