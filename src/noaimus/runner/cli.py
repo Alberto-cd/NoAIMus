@@ -16,6 +16,7 @@ from noaimus.env import (
     award_text,
     hand_text,
 )
+from noaimus.lan import serve_lan
 from noaimus.runner.game import GameRecord, agent_seeds, play_game, play_out, replay
 from noaimus.runner.log import load, save
 from noaimus.runner.report import report
@@ -240,7 +241,26 @@ def main(argv: Sequence[str] | None = None) -> None:
         "(default: %(default)s)",
     )
 
+    lan = commands.add_parser(
+        "lan", help="host tables that people on the local network can join"
+    )
+    lan.add_argument(
+        "--host",
+        default="0.0.0.0",
+        help="the address to listen on; every address if not given",
+    )
+    lan.add_argument("--port", type=int, default=8001, help="default: %(default)s")
+    lan.add_argument(
+        "--games",
+        type=Path,
+        default=Path("games"),
+        help="where every finished game is saved (default: %(default)s)",
+    )
+
     args = parser.parse_args(argv)
+    if args.command == "lan":
+        serve_lan(args.host, args.port, games=args.games)
+        return
     if args.command == "serve":
         serve(port=args.port, browser=not args.no_browser, runs=args.runs)
         return

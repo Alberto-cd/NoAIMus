@@ -164,6 +164,22 @@ Every chart has its values in a table under it. Clicking a point of a chart open
 
 The app uses the standard library only: `http.server` on the Python side, and plain HTML, CSS and JavaScript with no build step on the page.
 
+## LAN server
+
+`noaimus lan` hosts tables that people on other computers on the same network join from their browser. It is a server of its own, so it can run at the same time as `noaimus serve`: `serve` stays on `127.0.0.1`, private to the machine it runs on, with the dashboard and the files in `runs/`, while `lan` listens on every address (or the one `--host` names), on port 8001 by default, and offers only the tables. Which of the two a computer on the network can reach is decided by the address each one listens on.
+
+| Part | Does |
+| --- | --- |
+| Lobby | Lists the tables. Anyone can make a table, choosing the kings and the target; whoever makes it is its host. |
+| Room | Four seats, each taken by a person or, chosen by the host, an agent. The host starts the game once every seat is filled and at least one is a person. |
+| Game | Played once, then the table stays open until everyone has left it. Every finished game is saved as a game record (see [Logging and replay](#logging-and-replay)) in `games/`, or wherever `--games` says, so it can be replayed. |
+
+- **Hidden information.** The server keeps the game, and every person at the table is sent the frames of it as seen from their own seat, so a page never holds a hand but its person's own until the table is shown it at a showdown. The seed is drawn by the server and sent to no one until the game is over, since anyone with it could deal every hand. A person's actions are checked against the legal actions on the server, and taken only on their turn.
+- **Reconnecting.** A browser is given a secret token the first time it connects, and keeps it. Sent back after a dropped connection or a reload, it takes the person back to their seat, and the page is sent the frames it missed. A game waits for a person who has dropped out. Everyone else sees a person by a public id, never by their token.
+- **Agents** think on a worker thread, so a slow search agent at one table does not hold up the others.
+
+The page talks to the server over one WebSocket at `/ws`, in JSON messages; they are listed in `noaimus/lan/lobby.py` and `server.py`. Unlike the rest of the browser app, the LAN server uses a third-party library, [`websockets`](https://websockets.readthedocs.io/), so moves reach every page at once without a thread held open for each one waiting.
+
 ## Engine performance
 
 Search and training play far more hands than a tournament, so the rules engine also exists in Rust, in `core/`, built as the extension module `noaimus._core`. `noaimus.core.FastGame` wraps it in the interface of the Python engine's `Game`, and plays the very same games: the core reimplements Python's Mersenne Twister and `shuffle`, so a seed deals the same cards, and the same actions lead to the same states. Tests play both engines side by side from random seeds, rules and starting scores, comparing the whole state after every action, the stock and the discard pile included.

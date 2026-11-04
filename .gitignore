@@ -31,3 +31,6 @@ runs/**
 # Rust
 core/target/
 src/noaimus/*.so
+
+# Games played on the LAN server (noaimus lan --games).
+games/
