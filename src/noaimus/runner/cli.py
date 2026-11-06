@@ -256,10 +256,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=Path("games"),
         help="where every finished game is saved (default: %(default)s)",
     )
+    lan.add_argument(
+        "--code",
+        help="a join code players must give to come in; anyone can if not given",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "lan":
-        serve_lan(args.host, args.port, games=args.games)
+        serve_lan(args.host, args.port, games=args.games, code=args.code or None)
         return
     if args.command == "serve":
         serve(port=args.port, browser=not args.no_browser, runs=args.runs)

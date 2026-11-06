@@ -9,7 +9,16 @@ import pytest
 from websockets.asyncio.client import ClientConnection, connect
 
 from noaimus.engine import GameConfig
-from noaimus.lan import LanServer, Lobby, LobbyError, Player, Room, RoomError, Seen
+from noaimus.lan import (
+    WRONG_CODE,
+    LanServer,
+    Lobby,
+    LobbyError,
+    Player,
+    Room,
+    RoomError,
+    Seen,
+)
 from noaimus.runner import load, replay
 from noaimus.runner.cli import main
 from noaimus.runner.log import decode_action
@@ -276,15 +285,41 @@ def test_a_connection_must_say_hello_first() -> None:
     asyncio.run(scenario())
 
 
+def test_only_those_with_the_join_code_come_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("noaimus.lan.server._WRONG_CODE_DELAY", 0)
+
+    async def scenario() -> None:
+        server = await LanServer(code="mus2026").start("127.0.0.1", 0)
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/ws"
+        try:
+            for code in (None, "wrong", 2026):
+                async with connect(url) as connection:
+                    await send(connection, {"type": "hello", "code": code})
+                    await connection.wait_closed()
+                    assert connection.close_code == WRONG_CODE
+            async with connect(url) as connection:
+                await send(connection, {"type": "hello", "code": "mus2026"})
+                assert (await until(connection, "welcome"))["token"]
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    asyncio.run(scenario())
+
+
 def test_lan_starts_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[str, int, Path]] = []
+    calls: list[tuple[str, int, Path, str | None]] = []
     monkeypatch.setattr(
         "noaimus.runner.cli.serve_lan",
-        lambda host, port, games: calls.append((host, port, games)),
+        lambda host, port, games, code: calls.append((host, port, games, code)),
     )
     main(["lan"])
     main(["lan", "--host", "192.168.1.5", "--port", "9001", "--games", "here"])
+    main(["lan", "--code", "mus2026"])
     assert calls == [
-        ("0.0.0.0", 8001, Path("games")),
-        ("192.168.1.5", 9001, Path("here")),
+        ("0.0.0.0", 8001, Path("games"), None),
+        ("192.168.1.5", 9001, Path("here"), None),
+        ("0.0.0.0", 8001, Path("games"), "mus2026"),
     ]

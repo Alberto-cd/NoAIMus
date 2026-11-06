@@ -2,12 +2,15 @@
 
 The page is served over plain HTTP, and talks to the server over one WebSocket
 at /ws. The first message on it is a hello, with the token the page was given
-before if it has one, and how many frames of its game it already holds:
+before if it has one, how many frames of its game it already holds, and the
+join code if the server was started with one:
 
-    {"type": "hello", "token": <text> | null, "since": <n>}
+    {"type": "hello", "token": <text> | null, "since": <n>, "code": <text>}
 
 The server answers with a welcome, then sends the lobby, the room and the frames
-as they change. Every other message is described in `lobby.py`.
+as they change. Every other message is described in `lobby.py`. A connection
+that does not start with a hello is closed with code 1008, and one with the
+wrong join code with code 4003, so the page knows to ask for it.
 
 The lobby is only ever touched from the event loop. Agents think on a worker
 thread, so a slow search agent at one table does not hold up the others, and
@@ -20,6 +23,7 @@ import email.utils
 import http
 import json
 import logging
+import secrets
 import socket
 from importlib import resources
 from pathlib import Path
@@ -37,6 +41,11 @@ _log = logging.getLogger(__name__)
 
 # How long a new connection has to say hello, in seconds.
 _HELLO_TIMEOUT = 10
+
+# The close code for a wrong join code, and how long to wait before sending it,
+# in seconds, so that codes cannot be guessed quickly.
+WRONG_CODE = 4003
+_WRONG_CODE_DELAY = 1.0
 
 # The files of the page, by path: the package they are in, the file and its type.
 _FILES = {
@@ -56,10 +65,14 @@ class _Session:
 
 
 class LanServer:
-    """The lobby, the connections to it and the agents playing at its tables."""
+    """The lobby, the connections to it and the agents playing at its tables.
 
-    def __init__(self, games: Path | None = None) -> None:
+    `code`, if given, is the join code every page must send to connect.
+    """
+
+    def __init__(self, games: Path | None = None, code: str | None = None) -> None:
         self.lobby = Lobby(games)
+        self.code = code
         self._sessions: set[_Session] = set()
         self._driving: set[str] = set()
         self._tasks: set[asyncio.Task[None]] = set()
@@ -101,6 +114,10 @@ class LanServer:
         except (TimeoutError, ValueError, ConnectionClosed):
             await connection.close(1008, "say hello first")
             return
+        if not self._admits(hello.get("code")):
+            await asyncio.sleep(_WRONG_CODE_DELAY)
+            await connection.close(WRONG_CODE, "wrong join code")
+            return
 
         player = self.lobby.connect(token if isinstance(token, str) else None)
         session = _Session(connection, player)
@@ -134,6 +151,13 @@ class LanServer:
             writer.cancel()
             self.lobby.disconnect(player)
             self._sync()
+
+    def _admits(self, code: object) -> bool:
+        if self.code is None:
+            return True
+        if not isinstance(code, str):
+            return False
+        return secrets.compare_digest(code.encode(), self.code.encode())
 
     async def _write(self, session: _Session) -> None:
         with contextlib.suppress(ConnectionClosed):
@@ -185,17 +209,28 @@ def lan_addresses() -> list[str]:
 
 
 def serve_lan(
-    host: str = "0.0.0.0", port: int = 8001, *, games: Path | None = None
+    host: str = "0.0.0.0",
+    port: int = 8001,
+    *,
+    games: Path | None = None,
+    code: str | None = None,
 ) -> None:
-    """Serve tables to the network until interrupted."""
+    """Serve tables to the network until interrupted.
+
+    With a `code`, only those who know it can join.
+    """
 
     async def run() -> None:
-        server = await LanServer(games).start(host, port)
+        server = await LanServer(games, code).start(host, port)
         bound = server.sockets[0].getsockname()[1]
         hosts = lan_addresses() if host in ("0.0.0.0", "") else [host]
         print("NoAIMus tables are open. Players on this network can join at:")
         for address in hosts or ["127.0.0.1"]:
             print(f"  http://{address}:{bound}/")
+        if code is None:
+            print("Anyone on the network can join: --code asks for a join code.")
+        else:
+            print("Players need the join code to come in.")
         if games is not None:
             print(f"Finished games are saved in {games}/.")
         print("Press Ctrl+C to stop.")

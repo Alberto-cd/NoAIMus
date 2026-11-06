@@ -168,6 +168,8 @@ The app uses the standard library only: `http.server` on the Python side, and pl
 
 `noaimus lan` hosts tables that people on other computers on the same network join from their browser. It is a server of its own, so it can run at the same time as `noaimus serve`: `serve` stays on `127.0.0.1`, private to the machine it runs on, with the dashboard and the files in `runs/`, while `lan` listens on every address (or the one `--host` names), on port 8001 by default, and offers only the tables. Which of the two a computer on the network can reach is decided by the address each one listens on.
 
+Anyone on the network can join the tables unless the server is started with a join code, `noaimus lan --code <code>`: the page then asks for it, and the server closes any connection that does not give it. A wrong code is answered only after a second, so codes cannot be guessed quickly. The code keeps strangers on a shared network out of a game, but it is sent unencrypted, like everything else on the server, so it is no protection against someone listening in on the network.
+
 | Part | Does |
 | --- | --- |
 | Lobby | Lists the tables. Anyone can make a table, choosing the kings and the target; whoever makes it is its host. |
