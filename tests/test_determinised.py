@@ -147,3 +147,18 @@ def test_a_time_budget_cuts_the_search_short() -> None:
     parameters = [0.5] * 18
     values = search(position(observation), codes, parameters, "game", 10**9, 0.05, [1])
     assert 1 <= len(values) < 10**9
+
+
+def test_a_position_it_cannot_search_is_played_as_the_expert_would(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # After many mus rounds the core may find no deal that fits what was seen.
+    def unsearchable(*args: object) -> None:
+        raise ValueError("the score does not follow from the moves")
+
+    monkeypatch.setattr("noaimus.agents.determinised.search", unsearchable)
+    agent = DeterminisedAgent(0, worlds=5)
+    expert = AGENTS["tuned-expert"](0)
+    for _, seen in _decisions(range(1)):
+        assert agent.act(seen) == expert.act(seen)
+    assert agent.unsearched > 0

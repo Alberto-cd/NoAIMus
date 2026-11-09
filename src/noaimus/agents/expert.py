@@ -11,7 +11,6 @@ from functools import cache
 from itertools import combinations_with_replacement
 from math import comb, prod
 
-from noaimus.agents.strength import odds
 from noaimus.engine import (
     Action,
     Bet,
@@ -35,6 +34,7 @@ from noaimus.engine import (
     turn_order,
 )
 from noaimus.env import Agent, Observation
+from noaimus.env.strength import odds
 
 # What winning a lance is worth besides the bonuses of the hand: the stone of a
 # lance en paso or of punto, and what the betting usually adds.

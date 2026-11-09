@@ -28,8 +28,10 @@ from noaimus.training import (
     SELF,
     CfrSettings,
     CmaSettings,
+    SelfPlaySettings,
     TuningSettings,
     train_cfr,
+    train_selfplay,
     tune,
 )
 from noaimus.web import serve
@@ -194,7 +196,67 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="the share of hands in which the opponents play as tuned-expert, "
         "for a policy that also beats it (default: %(default)s, plain CFR)",
     )
-    for command in (tuning, solving):
+    learning = commands.add_parser(
+        "selfplay", help="train a neural agent by self-play, logging the run"
+    )
+    learning.add_argument("log", type=Path, help="file to log the run to")
+    selfplay = SelfPlaySettings()
+    for flag, value, text in (
+        ("--games", selfplay.games, "games to train on"),
+        ("--games-per-update", selfplay.games_per_update, "games between updates"),
+        ("--checkpoint-every", selfplay.checkpoint_every, "games between checkpoints"),
+        ("--evaluate-every", selfplay.evaluate_every, "checkpoints per evaluation"),
+    ):
+        learning.add_argument(
+            flag, type=int, default=value, help=f"{text} (default: %(default)s)"
+        )
+    learning.add_argument(
+        "--opponents",
+        nargs="+",
+        choices=AGENTS,
+        default=list(selfplay.opponents),
+        metavar="AGENT",
+        help="the fixed opponents of the pool (default: %(default)s)",
+    )
+    learning.add_argument(
+        "--hidden",
+        nargs="+",
+        type=int,
+        default=list(selfplay.hidden),
+        metavar="UNITS",
+        help="the hidden layers' sizes (default: %(default)s)",
+    )
+    learning.add_argument(
+        "--learning-rate",
+        type=float,
+        default=selfplay.learning_rate,
+        help="default: %(default)s",
+    )
+    learning.add_argument(
+        "--anneal",
+        action="store_true",
+        help="let the learning rate fall linearly to 0 over the run",
+    )
+    learning.add_argument(
+        "--separate-value",
+        action="store_true",
+        help="give the value hidden layers of its own, rather than the policy's",
+    )
+    for option, share, meaning in (
+        ("--self-play", selfplay.self_play, "the share of games against itself"),
+        ("--past", selfplay.past, "the share of games against past checkpoints"),
+    ):
+        learning.add_argument(
+            option, type=float, default=share, help=f"{meaning} (default: %(default)s)"
+        )
+    learning.add_argument(
+        "--workers",
+        type=int,
+        default=os.cpu_count() or 1,
+        help="processes to play the games in; the run is the same with any number "
+        "(default: %(default)s)",
+    )
+    for command in (tuning, solving, learning):
         command.add_argument(
             "--evaluation-opponents",
             nargs="+",
@@ -216,7 +278,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             help="the same for every run that is to be compared (default: %(default)s)",
         )
 
-    for command in (play, compare, watch, tuning, solving):
+    for command in (play, compare, watch, tuning, solving, learning):
         command.add_argument("--kings", choices=("8", "4"), default="8")
         command.add_argument("--target", type=int, choices=(30, 40), default=40)
         command.add_argument("--seed", type=int, help="drawn at random if not given")
@@ -272,6 +334,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args.command == "cfr":
         solve(args, config, seed, parser)
+        return
+    if args.command == "selfplay":
+        learn(args, config, seed, parser)
         return
     if args.command == "watch":
         if len(args.agents) > 2:
@@ -359,6 +424,61 @@ def tune_agent(
         return
     found = ", ".join(f"{k} {v:.3f}" for k, v in best.items())
     print(f"Best parameters: {found}.")
+
+
+def learn(
+    args: argparse.Namespace,
+    config: GameConfig,
+    seed: int,
+    parser: argparse.ArgumentParser,
+) -> None:
+    if args.log.exists():
+        parser.error(f"{args.log} already exists")
+    try:
+        settings = SelfPlaySettings(
+            games=args.games,
+            games_per_update=args.games_per_update,
+            checkpoint_every=args.checkpoint_every,
+            evaluate_every=args.evaluate_every,
+            opponents=tuple(dict.fromkeys(args.opponents)),
+            hidden=tuple(args.hidden),
+            learning_rate=args.learning_rate,
+            anneal=args.anneal,
+            separate_value=args.separate_value,
+            self_play=args.self_play,
+            past=args.past,
+        )
+        evaluation = EvaluationSettings(
+            opponents=tuple(dict.fromkeys(args.evaluation_opponents)),
+            deals=args.evaluation_deals,
+            seed=args.evaluation_seed,
+        )
+    except ValueError as error:
+        parser.error(str(error))
+    print(f"Seed {seed}. Logging to {args.log}.")
+
+    def on_update(stats: Stats) -> None:
+        values = stats.values
+        print(
+            f"  {stats.step:>9,} games  entropy {values['entropy']:.3f}  "
+            f"value loss {values['value loss']:.4f}  "
+            f"{values['games per second']:.0f} games/s"
+        )
+
+    try:
+        last = train_selfplay(
+            args.log,
+            settings,
+            config,
+            seed=seed,
+            evaluation=evaluation,
+            workers=args.workers,
+            on_update=on_update,
+        )
+    except KeyboardInterrupt:
+        print("\nStopped. The log holds the run up to here.")
+        return
+    print(f"The last network is in {last}.")
 
 
 def solve(

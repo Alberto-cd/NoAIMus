@@ -21,15 +21,22 @@ from noaimus.agents.determinised import DeterminisedAgent
 from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
 from noaimus.agents.ismcts import ISMCTSAgent
-from noaimus.agents.strength import Odds, odds, strength
+from noaimus.agents.neural import NETWORKS, Network, NeuralAgent
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.env import Agent
+from noaimus.env.strength import Odds, odds, strength
 
 
 @cache
 def _policy(version: str = "v2") -> RawPolicy:
     """A checked-in CFR policy, loaded once for all the agents that use it."""
     return RawPolicy.load(POLICIES[version])
+
+
+@cache
+def _network(version: str) -> Network:
+    """A checked-in neural network, loaded once for all the agents that use it."""
+    return Network.load(NETWORKS[version])
 
 
 # The agents that can be chosen by name. Each is built from a seed, which the
@@ -51,6 +58,10 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "determinised-weighed": lambda seed: DeterminisedAgent(seed, confidence=None),
     "determinised-game": lambda seed: DeterminisedAgent(seed, objective="game"),
     "determinised-chance": lambda seed: DeterminisedAgent(seed, objective="chance"),
+    # A fifth of the worlds, for opponent pools that play many games.
+    "determinised-chance-20": lambda seed: DeterminisedAgent(
+        seed, worlds=20, objective="chance"
+    ),
     "ismcts": lambda seed: ISMCTSAgent(seed),
     "ismcts-game": lambda seed: ISMCTSAgent(seed, objective="game"),
     "ismcts-chance": lambda seed: ISMCTSAgent(seed, objective="chance"),
@@ -65,6 +76,9 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "cfr-v2": lambda seed: CFRAgent(_policy("v2"), seed),
     "cfr-rnr": lambda seed: CFRAgent(_policy("rnr"), seed),
     "cfr-full": lambda seed: CFRAgent(_policy("full"), seed),
+    # The neural agents, by the run that trained them.
+    "ppo-v1": lambda seed: NeuralAgent(_network("v1"), seed),
+    "ppo-v2": lambda seed: NeuralAgent(_network("v2"), seed),
     "determinised-cfr": lambda seed: DeterminisedAgent(
         seed, objective="chance", blueprint=_policy()
     ),
@@ -81,6 +95,7 @@ PARAMETRISED: dict[str, Callable[[Mapping[str, Any]], Callable[[int], Agent]]] =
     ),
     "expert": lambda params: lambda seed: ExpertAgent(ExpertParameters(**params), seed),
     "cfr": lambda params: _cfr_team(Path(params["policy"])),
+    "neural": lambda params: _neural_team(Path(params["policy"])),
 }
 
 
@@ -89,6 +104,11 @@ def _cfr_team(path: Path) -> Callable[[int], Agent]:
     # than a game takes to play.
     policy = RawPolicy.load(path)
     return lambda seed: CFRAgent(policy, seed)
+
+
+def _neural_team(path: Path) -> Callable[[int], Agent]:
+    network = Network.load(path)
+    return lambda seed: NeuralAgent(network, seed)
 
 
 # The parametrised agents a tuning run can search over: their default
@@ -115,6 +135,8 @@ __all__ = [
     "HandStrengthAgent",
     "HumanAgent",
     "ISMCTSAgent",
+    "Network",
+    "NeuralAgent",
     "Odds",
     "PassiveAgent",
     "RandomAgent",

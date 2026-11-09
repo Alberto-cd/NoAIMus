@@ -9,7 +9,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import combinations
 
-from noaimus.agents.strength import strength
 from noaimus.engine import (
     Action,
     Envido,
@@ -23,6 +22,7 @@ from noaimus.engine import (
     pair_of,
 )
 from noaimus.env import Agent, Environment, Observation
+from noaimus.env.strength import strength
 from noaimus.runner.game import GameRecord, agent_seeds, play_game, play_out
 
 # A bet is a bluff if the hand would lose to most of the hands it may meet.

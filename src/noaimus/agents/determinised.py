@@ -49,6 +49,10 @@ class DeterminisedAgent(Agent):
     With a `blueprint`, a CFR policy takes the expert's place everywhere: in
     reading the others' moves, in the rollouts, and as the choice it starts
     from; the expert remains wherever the policy has nothing to say.
+
+    If no deal it can make fits what it has seen, which can happen after many
+    mus rounds have left few cards unseen, it plays the choice it starts from
+    and counts it in `unsearched`.
     """
 
     def __init__(
@@ -71,6 +75,8 @@ class DeterminisedAgent(Agent):
         self.confidence = confidence
         self._rng = random.Random(seed)
         self.blueprint = blueprint
+        # The decisions it could not search, and played as `_usual` would.
+        self.unsearched = 0
         self._usual: Agent = (
             ExpertAgent(rollout, seed)
             if blueprint is None
@@ -91,19 +97,23 @@ class DeterminisedAgent(Agent):
             options.append(usual)
         if len(options) == 1:
             return options[0]
-        values = np.array(
-            search(
+        key = [self._rng.getrandbits(32), self._rng.getrandbits(32)]
+        try:
+            searched = search(
                 position(observation),
                 [encode(action) for action in options],
                 list(astuple(self.rollout)),
                 self.objective,
                 self.worlds,
                 self.seconds,
-                [self._rng.getrandbits(32), self._rng.getrandbits(32)],
+                key,
                 self.slip,
                 self.blueprint,
             )
-        )
+        except ValueError:
+            self.unsearched += 1
+            return usual
+        values = np.array(searched)
         # The first of the best, in the engine's order of the legal actions.
         best = int(np.argmax(values.mean(axis=0)))
         if self.confidence is None:

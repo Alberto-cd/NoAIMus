@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 6 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 7 are done; the rest have not been started.
 
 ## Releases
 
@@ -12,7 +12,7 @@ Each release is cut from `develop` through a `release/<version>` branch and tagg
 | 0.2.0 | 4 | Training and evaluation dashboard | Released |
 | 0.3.0 | 5 | Tuned heuristic agent | Released |
 | 0.4.0 | 6 | Search and game-theoretic agents | Released |
-| 0.5.0 | 7 | Reinforcement learning agents | Not started |
+| 0.5.0 | 7 | Reinforcement learning agents | Released |
 | 0.6.0 | 8 | Explanations in the browser app | Not started |
 | 1.0.0 | 9 | Full tournament and written analysis; agent interface and log format considered stable | Not started |
 | next minor | 10 | LAN multiplayer server | Not started |
@@ -96,9 +96,11 @@ The agents turned out to go round in a circle, so no one agent is strongest agai
 
 ## 7. Reinforcement learning
 
-- [ ] Observation encoding for neural agents, with named features so attributions can be read by a human
-- [ ] Self-play training loop, with search agents in the opponent pool
-- [ ] At least one agent that beats the expert heuristic and the strongest search agent
+- [x] Observation encoding for neural agents, with named features so attributions can be read by a human
+- [x] Self-play training loop, with search agents in the opponent pool
+- [x] At least one agent that beats the expert heuristic and the strongest search agent
+
+`ppo-v2`, trained by self-play with PPO, beats `tuned-expert` in 59.0% of games (55.2% to 62.7%), `expert` in 55.2% (51.7% to 58.7%) and `determinised-cfr`, the first of the search ranking, in 59.5% (55.3% to 63.6%), on deals not used in training; it holds the CFR policies even and loses to the first network, `ppo-v1`. See [Self-play](docs/STRATEGIES.md#self-play).
 
 ## 8. Explainability
 

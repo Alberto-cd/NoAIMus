@@ -46,6 +46,65 @@ Points every RL agent has to address:
 - **Reward.** Train on a dense signal if needed, but always evaluate on game wins.
 - **Memory.** The betting history of the current hand carries information, so the agent needs it either in the observation or through a recurrent model.
 
+### Self-play
+
+`noaimus selfplay` trains a neural agent, `NeuralAgent`, by PPO against a pool of opponents, and logs the run for the dashboard. The network is a multilayer perceptron in PyTorch, two hidden layers of 256 rectified units by default, over the [observation encoding](ENVIRONMENT.md#encoding): its 195 named features in, and two heads out, a policy over the 60 actions and a value. It plays only legal actions, and of the bets only 2, 5 and 10 stones and órdago, a choice of its own that keeps the policy small. It draws each choice from its seed, so a game can be played again.
+
+- **The partner.** Both seats of the learner's pair play the same network, as two separate agents that share nothing at the table.
+- **Reward.** After each hand, the change in the pair's [chance of winning the game](#winning-chances) from the score it leaves, given to the last decision each seat made in it. Over a game these add up to the result, 1 or 0, less the chance at the start, which no decision changes: the policy is still trained for the game, but learns sooner which hands went well. The advantages are estimated by GAE (λ = 0.95), undiscounted.
+- **Memory.** The encoding sums up the hand's moves by seat and lance, so the network needs no recurrence.
+- **Opponents.** In half the games the learner plays the policy as it is, and then both pairs learn; in a fifth, one of the last 10 checkpoints; and in the rest, as often each, `tuned-expert`, `expert`, `cfr`, `determinised-chance-20` and `random-low`. `determinised-chance-20` is `determinised-chance` with 20 worlds in place of 100, since a search costs far more than the others: still about 15 times a game of `tuned-expert`.
+
+Each update plays 256 games in `--workers` processes and trains on their decisions for 4 epochs, with the PPO clip at 0.2, an entropy bonus of 0.01 and Adam at 3·10⁻⁴. A checkpoint is saved every 10,000 games, evaluated, and played against the 4 before it in a league; the dashboard shows the ratings of the checkpoints from the leagues, the pool, and the training statistics: the losses, the entropy, the approximate KL divergence, the share of clipped ratios, the explained variance of the values and the win rate in training against each opponent. Every process plays on one thread and the games come back in order, so a run is the same with any number of workers. On the development machine a run plays about 40 games a second on 6 workers at first; the games grow longer as the policy stops going órdago at random.
+
+**The first run (`ppo-v1`).** `noaimus selfplay runs/ppo.jsonl --games 1000000 --checkpoint-every 25000 --workers 6 --seed 1 --evaluation-opponents tuned-expert expert cfr hand-strength random-low random passive`, with every other setting at its default, took 3.5 hours of training. Its last network is played as `ppo-v1`. Its whole log, 112 MB, is over the 100 MB GitHub takes in one file, since every evaluation and league keeps each of its games; the log kept in `runs/` holds every record but the evaluations and leagues of every other checkpoint, the last always kept. Later runs evaluate every other checkpoint to stay under the limit.
+
+| Games | Against `tuned-expert` | Against `expert` | Against `cfr` | Against `random` |
+| --- | --- | --- | --- | --- |
+| 0 | 8% | 10% | 20% | 58% |
+| 100,000 | 45% | 53% | 49% | 85% |
+| 500,000 | 50% | 53% | 49% | 61% |
+| 1,000,000 | 49% | 49% | 50% | 79% |
+
+Win rates are from the evaluations, 200 games against each opponent, so each is within about 7 points either way. The agent learned fast and then stood still: from 100,000 games on it plays the strongest agents about even and no better. It wins about 0.1 stones a hand from `tuned-expert`, yet not more games, so what it lacks is play for the game rather than for the hand; it goes órdago in pares four times as often as the experts and accepts 35% of the bets it is offered, against their 15 to 20%. Its value estimates explain under a tenth of the variance of what follows, which leaves its advantages noisy, and its policy turned nearly deterministic early, with an entropy about 0.2.
+
+**What the second run changes.** The options of `noaimus selfplay` keep the first run's settings unless given, so its log still says how it was trained. The second run, `runs/ppo-v2.jsonl`, adds:
+
+- `--separate-value`: the value gets hidden layers of its own, so that learning the worth of a score does not pull the policy's layers about;
+- `--self-play 0.3 --past 0.1`: six games in ten against the fixed opponents rather than three, so that it learns to beat them and not only itself, as the restricted Nash response did for CFR;
+- `--anneal --games-per-update 512`: the learning rate falls to 0 over the run, and each update learns from twice the games, to settle where the first run wandered.
+
+**The second run (`ppo-v2`).** `noaimus selfplay runs/ppo-v2.jsonl --games 1000000 --games-per-update 512 --checkpoint-every 25000 --evaluate-every 2 --self-play 0.3 --past 0.1 --anneal --separate-value --workers 6 --seed 1`, evaluated against the same opponents as the first, took 3.4 hours of training. Its log is kept in `runs/`, and its last network is played as `ppo-v2`. A first attempt stopped after 210,000 games, when `determinised-chance-20` met a position it could not deal a world for; the search agents now play their usual choice there (see [Determinised Monte Carlo](#determinised-monte-carlo)), and the run was played again from the start.
+
+| Games | Against `tuned-expert` | Against `expert` | Against `cfr` | Against `random` |
+| --- | --- | --- | --- | --- |
+| 0 | 8% | 10% | 20% | 58% |
+| 250,000 | 49% | 52% | 49% | 85% |
+| 500,000 | 47% | 57% | 53% | 48% |
+| 1,000,000 | 61% | 53% | 48% | 44% |
+
+It learned more slowly than the first run but kept improving against the experts to the end, where the first stood still. Its values explain about 0.11 of the variance, against 0.08, and its policy stayed more mixed, with an entropy about 0.45. It plays more like the experts: it goes órdago in 0.5% to 2.5% of its turns in each lance, and accepts 22% of the bets it is offered.
+
+**What the trained agents showed.** On 200 deals from seed 7001, which training never used, 400 games each, the two networks against the strongest agents of every kind, searches at 0.1 s a decision as in [Search agents ranked](#search-agents-ranked). The tournaments are in `runs/rl/`.
+
+| `ppo-v2` against | Win rate | 95% interval | Stones per hand |
+| --- | --- | --- | --- |
+| `ismcts-chance` | 78.8% | 74.6% to 82.4% | +5.51 |
+| `determinised-chance` | 74.5% | 70.3% to 78.3% | +5.49 |
+| `ismcts-cfr` | 62.7% | 58.5% to 66.8% | +2.14 |
+| `determinised-cfr` | 59.5% | 55.3% to 63.6% | +1.77 |
+| `tuned-expert` | 59.0% | 55.2% to 62.7% | +0.47 |
+| `expert` | 55.2% | 51.7% to 58.7% | +0.38 |
+| `cfr-rnr` | 49.8% | 45.9% to 53.6% | −0.25 |
+| `cfr` | 48.5% | 44.5% to 52.5% | −0.13 |
+| `ppo-v1` | 44.8% | 41.2% to 48.3% | −0.33 |
+
+`ppo-v1` beats `ismcts-chance` in 70.5% of games (66.6% to 74.1%) and `determinised-chance` in 71.5% (67.3% to 75.3%).
+
+`ppo-v2` beats both experts and every search agent, `determinised-cfr`, the first of the search ranking, included, each with the whole interval above 50%: the first agent to do so. The searches read the others as the expert or `cfr-v2` would play, and a network that plays like neither is read wrongly, the more so the more the search trusts its model. It holds the CFR policies even, and loses to `ppo-v1`, so the circle of [Search agents ranked](#search-agents-ranked) is not broken, only widened.
+
+It has a weakness the strong agents do not find: in its evaluations it beats `random` in only 44% of games, where `ppo-v1` beats it in 79% and `tuned-expert` in 89.5%. It folds to most bets, and a player who bets with anything takes the stones it leaves. Training against more of the fixed opponents taught it to beat them, and `random`, which it never trained against, is unlike all of them; `random-low`, which it did, bets far less. Adding `random` to the pool, or a best response trained against the network, would show how much a player who set out to exploit it could take.
+
 ## Game-theoretic and search
 
 Methods that reason about what the opponents might hold instead of only learning from outcomes.
