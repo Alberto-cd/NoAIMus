@@ -12,7 +12,7 @@ Each release is cut from `develop` through a `release/<version>` branch and tagg
 | 0.2.0 | 4 | Training and evaluation dashboard | Released |
 | 0.3.0 | 5 | Tuned heuristic agent | Released |
 | 0.4.0 | 6 | Search and game-theoretic agents | Released |
-| 0.5.0 | 7 | Reinforcement learning agents | Not started |
+| 0.5.0 | 7 | Reinforcement learning agents | Released |
 | 0.6.0 | 8 | Explanations in the browser app | Not started |
 | 1.0.0 | 9 | Full tournament and written analysis; agent interface and log format considered stable | Not started |
 | next minor | 10 | LAN multiplayer server | Not started |
