@@ -178,6 +178,7 @@ function render() {
   renderHands(state.closing ? state.index - 1 : state.index);
   renderLog(f);
   renderControls();
+  renderExplain();
 }
 
 function renderSeats(f, view) {
@@ -593,6 +594,150 @@ function tick() {
   schedule(STEP_MS);
 }
 
+// Explanation mode: what a chosen agent would do at the decision shown, and why
+
+const explained = new Map(); // by position and agent: the explanation, or a promise of it
+
+function cardText(card) {
+  return FIGURES[card.number] || (card.number === 1 ? "A" : String(card.number));
+}
+
+function handText(cards) {
+  return [...cards].sort((a, b) => b.number - a.number).map(cardText).join(" ");
+}
+
+function number(value) {
+  if (value === null || value === undefined) return "";
+  if (Number.isInteger(value)) return String(value);
+  return Math.abs(value) < 1 ? value.toFixed(3) : value.toFixed(2);
+}
+
+// The request that explains the frame shown, and the key it is kept under.
+function explainRequest(agent) {
+  const f = frame();
+  if (!f || f.turn === null || f.phase === "showdown") return { why: "No one is to act here." };
+  const game = state.game;
+  if (state.mode === "play") {
+    if (!isMyTurn()) return { why: "While playing, only your own turns are explained." };
+    return { key: `play|${game.id}|${game.frames.length}|${agent}`, body: { agent, game: game.id } };
+  }
+  return {
+    key: `${state.mode}|${game.seed}|${f.moves}|${agent}`,
+    body: { agent, record: game.record, moves: f.moves },
+  };
+}
+
+function renderExplain() {
+  const box = $("#explanation");
+  const agent = $("#explain-agent").value;
+  if (!agent) {
+    box.innerHTML = `<p class="hint">Choose an agent to see what it would do at each decision, and why.</p>`;
+    return;
+  }
+  if (!state.game) {
+    box.innerHTML = `<p class="hint">Start or open a game.</p>`;
+    return;
+  }
+  const request = explainRequest(agent);
+  if (!request.key) {
+    box.innerHTML = `<p class="hint">${esc(request.why)}</p>`;
+    return;
+  }
+  const known = explained.get(request.key);
+  if (known && !(known instanceof Promise)) {
+    box.innerHTML = known.error ? `<p class="hint">${esc(known.error)}</p>` : explanationHtml(known);
+    return;
+  }
+  box.innerHTML = `<p class="hint">${esc(agent)} is thinking…</p>`;
+  if (known) return;
+  const asked = api("/api/explain", request.body)
+    .catch((error) => ({ error: String(error.message || error) }))
+    .then((answer) => {
+      explained.set(request.key, answer);
+      // Drawn only if the page still shows the position it was asked about.
+      if (explainRequest($("#explain-agent").value).key === request.key) renderExplain();
+    });
+  explained.set(request.key, asked);
+}
+
+function explanationHtml(x) {
+  const f = frame();
+  const who = state.mode === "play" ? "" : ` for ${esc(seatName(x.seat))}`;
+  // In a told game, what was actually played next.
+  const next = state.mode === "play" ? null : state.game.frames[state.index + 1];
+  const played = next && next.last && next.last.seat === x.seat && next.moves === f.moves + 1
+    ? next.last.text : null;
+  const differs = played !== null && played !== x.action.text;
+  const actual = played === null ? ""
+    : `<span class="actual ${differs ? "differs" : ""}">Played: ${esc(played)}</span>`;
+  return `
+    <div class="suggest" ${pairStyle(pairOf(x.seat))}>
+      <span class="dot"></span><span>${esc(x.agent)} would play</span>
+      <strong>${esc(x.action.text)}</strong><span class="muted">${who}</span>${actual}
+    </div>
+    <p class="summary">${esc(x.summary)}</p>
+    <div class="explain-grid">
+      ${optionsHtml(x)}${factorsHtml(x)}${counterfactualsHtml(x)}${worldsHtml(x)}
+    </div>`;
+}
+
+function optionsHtml(x) {
+  if (!x.options.length) return "";
+  const names = [...new Set(x.options.flatMap((o) => Object.keys(o.scores)))];
+  const first = names[0];
+  const cell = (name, value) =>
+    name === "probability" ? `${(100 * value).toFixed(1)}%` : number(value);
+  const rows = [...x.options]
+    .sort((a, b) => (b.scores[first] ?? 0) - (a.scores[first] ?? 0))
+    .map((o) => `<tr class="${o.text === x.action.text ? "chosen" : ""}"><th scope="row">${esc(o.text)}</th>
+      ${names.map((n) => `<td>${cell(n, o.scores[n])}</td>`).join("")}</tr>`)
+    .join("");
+  return `<section><h3>What it weighed</h3><table class="xtable"><thead><tr><th>Action</th>
+    ${names.map((n) => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
+}
+
+function factorsHtml(x) {
+  if (!x.factors.length) return "";
+  if (!x.factors.some((f) => f.weight !== null)) {
+    const rows = x.factors.map((f) => `<tr><th scope="row">${esc(f.name)}</th><td>${number(f.value)}</td>
+      <td>${f.threshold === null ? "" : `against ${number(f.threshold)}`}</td></tr>`).join("");
+    return `<section><h3>What it compared</h3><table class="xtable"><tbody>${rows}</tbody></table></section>`;
+  }
+  const most = Math.max(...x.factors.map((f) => Math.abs(f.weight || 0)), 1e-9);
+  const rows = x.factors.map((f) => {
+    const w = f.weight || 0;
+    const width = (50 * Math.abs(w)) / most;
+    const bar = w >= 0
+      ? `<span class="bar pos" style="left:50%;width:${width}%"></span>`
+      : `<span class="bar neg" style="left:${50 - width}%;width:${width}%"></span>`;
+    return `<tr><th scope="row">${esc(f.name)}</th><td>${number(f.value)}</td>
+      <td class="barcell"><span class="axis"></span>${bar}</td><td>${w >= 0 ? "+" : ""}${w.toFixed(2)}</td></tr>`;
+  }).join("");
+  return `<section><h3>What moved it <span class="muted">(log-odds; + towards the move)</span></h3>
+    <table class="xtable"><tbody>${rows}</tbody></table></section>`;
+}
+
+function counterfactualsHtml(x) {
+  if (!x.counterfactuals.length) return "";
+  const turning = x.counterfactuals.filter((c) => c.action.text !== x.action.text);
+  const items = turning.length
+    ? turning.map((c) => `<li><strong>${esc(c.into)}</strong> for ${esc(c.out)} → ${esc(c.action.text)}
+        <span class="muted">(${(100 * c.chance).toFixed(0)}% for ${esc(x.action.text)})</span></li>`).join("")
+    : `<li class="muted">No single card swap changes its mind.</li>`;
+  return `<section><h3>If one card were different</h3><ul class="swaps">${items}</ul>
+    <p class="muted small">${x.counterfactuals.length} swaps tried.</p></section>`;
+}
+
+function worldsHtml(x) {
+  if (!x.worlds.length) return "";
+  const others = [0, 1, 2, 3].filter((seat) => seat !== x.seat);
+  const head = others.map((seat) => `<th ${pairStyle(pairOf(seat))}>${esc(shortName(seat))}</th>`).join("");
+  const rows = x.worlds.map((world) =>
+    `<tr>${others.map((seat) => `<td>${esc(handText(world[seat]))}</td>`).join("")}</tr>`).join("");
+  return `<section><h3>Hands it imagined the others held</h3>
+    <table class="xtable"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
+}
+
 // Talking to the server
 
 async function api(path, body) {
@@ -718,6 +863,9 @@ async function setup() {
     select.innerHTML = agents.map((name) =>
       `<option ${name === defaults[select.name] ? "selected" : ""}>${esc(name)}</option>`).join("");
   }
+  const explainer = $("#explain-agent");
+  explainer.insertAdjacentHTML("beforeend", agents.map((name) => `<option>${esc(name)}</option>`).join(""));
+  explainer.addEventListener("change", renderExplain);
   selectTab(state.mode);
   render();
 

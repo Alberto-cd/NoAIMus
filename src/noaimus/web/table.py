@@ -77,6 +77,7 @@ class Table:
                 ],
                 "scores": list(summary.scores),
                 "winner": summary.winner,
+                "moves": len(game.actions),
             }
         )
         self._log = []
@@ -117,6 +118,8 @@ class Table:
             "log": list(self._log),
             "awards": [],
             "winner": game.winner,
+            # How many actions the game has seen: the position of the frame.
+            "moves": len(game.actions),
         }
 
 

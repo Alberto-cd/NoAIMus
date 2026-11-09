@@ -159,6 +159,10 @@ uv run noaimus serve                  # all of the above in the browser
 
 The server keeps the game; the page only draws it. A game is sent to the page as frames, each a snapshot of the table: one for each deal, one after each action, and one for each showdown, which shows the hands as they were scored. A watched or replayed game is sent whole. A game being played is sent as it goes, and the person's actions are checked against the legal actions on the server. In play mode, a frame holds no hand but the person's own until the table is shown them at a showdown. Any game played or watched can be downloaded as a game record.
 
+### Explanation mode
+
+Under the table, in Play, Watch and Replay, any agent can be chosen to explain the decision shown: what it would play there and why, as `agent.explain` gives it (see [Explanations](STRATEGIES.md#explanations)). The page shows the move it suggests, its reasons in a sentence, and the numbers behind them: the actions it weighed with their probabilities or values, the quantities its rules compared or the features that moved a network most, the card swaps that would change a network's mind, and the hands a search imagined the others held. In a game watched or replayed, every hand is face up, so any seat's decision is explained, and the move actually played is shown beside the suggestion. In a game being played, only the person's own turns are explained, so that no explanation gives away a card the person cannot see. The agent is built afresh for each decision, from the seed the seat would have had, and remembers nothing of earlier hands.
+
 ### Dashboard
 
 The dashboard finds run logs (`.jsonl`) and saved tournaments (`.json`) in the runs directory, `runs/` unless `serve --runs` names another, and in the directories below it. A tournament file can also be opened from anywhere on disk. The server computes every number, with the same code as `noaimus report`, and the page draws them:
