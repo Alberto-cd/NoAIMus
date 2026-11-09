@@ -33,13 +33,26 @@ class Option:
 
 
 @dataclass(frozen=True, slots=True)
+class Counterfactual:
+    """What the agent would do with one card of its hand swapped for another."""
+
+    out: Card
+    into: Card
+    # What it would most likely play then, and the chance it would give then
+    # to the action it chose.
+    action: Action
+    chance: float
+
+
+@dataclass(frozen=True, slots=True)
 class Explanation:
     """A decision and why it was made.
 
     `summary` is a sentence a player can read; `factors` and `options` are the
     numbers behind it, for a table or a chart. A search adds `worlds`: some of
     the ways it took the hidden cards to lie, each as the four hands by seat,
-    its own among them.
+    its own among them. A network adds `counterfactuals`: what it would do
+    with one card of its hand swapped for a card of another rank.
     """
 
     action: Action
@@ -47,3 +60,4 @@ class Explanation:
     factors: tuple[Factor, ...] = ()
     options: tuple[Option, ...] = ()
     worlds: tuple[tuple[tuple[Card, ...], ...], ...] = ()
+    counterfactuals: tuple[Counterfactual, ...] = ()

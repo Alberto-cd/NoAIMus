@@ -382,7 +382,9 @@ Two methods are available, and their attributions both add up to the change in l
 - **Integrated gradients**, the default: the gradient averaged along the straight line from the typical observation to the one seen, times how far each feature moved. Its total is right within the error of the average, which 64 steps keep small.
 - **Sampled Shapley values**, `NeuralAgent(..., attribution="shapley")`: in 16 random orders the features are switched from their typical value to theirs one at a time, each credited with the change it makes. Its total is exact, and a feature at its typical value is credited with nothing.
 
-`ppo-v2`, holding S 7 6 5 against a bet of 5 in grande at 12 to 30: "Plays no quiero, which its policy gives a 100% chance; in log-odds, most moved by bet: open (−2.0), score: them (−1.8), bet: stake (+1.5)." The Shapley values put the same three first.
+A network also says what it would do with one card of its hand swapped for a card of another rank, each rank of the hand for each of the others, the card put in being one it neither holds nor threw away: what it would most likely play then, and the chance it would then give the action it chose. The swap that would most change its mind is told in the summary.
+
+`ppo-v2`, holding S 7 6 5 against a bet of 5 in grande at 12 to 30: "Plays no quiero, which its policy gives a 100% chance; in log-odds, most moved by bet: open (−2.0), score: them (−1.8), bet: stake (+1.5). … With R in place of 5, it would most likely play quiero." The Shapley values put the same three first, and a king in place of any of its cards is the only swap that makes it accept.
 
 ## Training
 

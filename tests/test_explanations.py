@@ -16,12 +16,21 @@ from noaimus.agents import (
     NeuralAgent,
 )
 from noaimus.agents.attribution import (
+    counterfactuals,
     integrated_gradients,
     log_odds,
     shapley,
     typical,
 )
-from noaimus.engine import Discard, Envido, GameConfig, NoMus, NoQuiero, Paso
+from noaimus.engine import (
+    Discard,
+    Envido,
+    GameConfig,
+    NoMus,
+    NoQuiero,
+    Paso,
+    Quiero,
+)
 from noaimus.env import (
     ACTIONS,
     FEATURES,
@@ -200,3 +209,31 @@ def test_a_search_explains_the_decision_it_makes(build: Any) -> None:
 
 def test_the_typical_observation_kept_is_the_one_computed() -> None:
     assert np.array_equal(typical(), typical_observation())
+
+
+def test_a_network_says_which_card_would_change_its_mind() -> None:
+    agent, seen = _decision()
+    explained = agent.explain(seen)
+    swaps = explained.counterfactuals
+    # S 7 6 5 has four ranks, each swapped for the seven others of 8 reyes.
+    assert len(swaps) == 4 * 7
+    for swap in swaps:
+        assert swap.out in seen.hand
+        assert swap.into not in seen.hand
+    turned = [s for s in swaps if s.action == Quiero()]
+    assert {s.into.number for s in turned} == {12}
+    assert "With R in place of" in explained.summary
+
+
+def test_counterfactual_discards_throw_cards_of_the_changed_hand() -> None:
+    environment = table(*STANDARD, mano=0)
+    for _ in range(4):
+        environment.step(environment.game.legal_actions()[0])
+    seen = environment.observation()
+    network = AGENTS["ppo-v2"](0)
+    assert isinstance(network, NeuralAgent)
+    action = int(np.argmax(legal_mask(seen)))
+    for swap in counterfactuals(network.network, seen, action):
+        changed = {swap.into if card == swap.out else card for card in seen.hand}
+        assert isinstance(swap.action, Discard)
+        assert swap.action.cards <= changed

@@ -23,6 +23,7 @@ from noaimus.env import (
     Option,
     action_at,
     action_text,
+    card_text,
     encode,
     legal_mask,
 )
@@ -221,7 +222,11 @@ class NeuralAgent(Agent):
 
     def explain(self, observation: Observation, top: int = 6) -> Explanation:
         """The policy's odds, and the `top` features that moved the choice most."""
-        from noaimus.agents.attribution import integrated_gradients, shapley
+        from noaimus.agents.attribution import (
+            counterfactuals,
+            integrated_gradients,
+            shapley,
+        )
 
         if len(observation.legal_actions) == 1:
             (only,) = observation.legal_actions
@@ -256,4 +261,13 @@ class NeuralAgent(Agent):
             f"chance{because}. The value it sees in the position is "
             f"{decision.value:+.2f}."
         )
-        return Explanation(action, summary, factors, options)
+        swaps = counterfactuals(self.network, observation, decision.action)
+        # The swap that would most change its mind, if any would.
+        turning = [c for c in swaps if c.action != action]
+        if turning:
+            most = min(turning, key=lambda c: c.chance)
+            summary += (
+                f" With {card_text(most.into)} in place of {card_text(most.out)}, "
+                f"it would most likely play {action_text(most.action)}."
+            )
+        return Explanation(action, summary, factors, options, counterfactuals=swaps)

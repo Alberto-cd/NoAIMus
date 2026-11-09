@@ -9,7 +9,9 @@ The baseline is the typical observation unless another is given, so that what
 every position shares, such as the rules, is credited with nothing.
 """
 
+from dataclasses import replace
 from functools import cache
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +19,15 @@ import numpy.typing as npt
 import torch
 
 from noaimus.agents.neural import Network
-from noaimus.env import FEATURES
+from noaimus.engine import NUMBERS, Card, Discard, Phase, Suit, rank
+from noaimus.env import (
+    FEATURES,
+    Counterfactual,
+    Observation,
+    action_at,
+    encode,
+    legal_mask,
+)
 
 type Floats = npt.NDArray[np.float64]
 
@@ -111,3 +121,64 @@ def shapley(
         values[order] += np.diff(odds.double().numpy())
     shares: Floats = values / permutations
     return shares
+
+
+def counterfactuals(
+    network: Network, observation: Observation, action: int
+) -> tuple[Counterfactual, ...]:
+    """What the network would do with each card of the hand swapped, one at a
+    time, for a card of each other rank it might have held.
+
+    The card put in is one the seat neither holds nor threw away this hand, of
+    the first suit that has one. Swapping cards of the same rank changes
+    nothing, so each rank in the hand is swapped once, for its first card.
+    """
+    kings = observation.kings
+    hand = observation.hand
+    seen = set(hand) | {card for cards in observation.discards for card in cards}
+    # One number for each rank: the card of that number where there is one, so
+    # that in 8 reyes a king is a rey rather than a 3.
+    ranks: dict[int, int] = {}
+    for number in NUMBERS:
+        held = rank(Card(number, Suit.OROS), kings)
+        if held == number or held not in ranks:
+            ranks[held] = number
+    swapped: list[tuple[Card, Card, Observation]] = []
+    done: set[int] = set()
+    for out in hand:
+        held = rank(out, kings)
+        if held in done:
+            continue
+        done.add(held)
+        for other, number in ranks.items():
+            if other == held:
+                continue
+            into = next((c for s in Suit if (c := Card(number, s)) not in seen), None)
+            if into is None:
+                continue
+            cards = tuple(into if card == out else card for card in hand)
+            legal = observation.legal_actions
+            if observation.phase is Phase.DISCARD:
+                legal = tuple(
+                    Discard(frozenset(chosen))
+                    for size in range(1, 5)
+                    for chosen in combinations(cards, size)
+                )
+            changed = replace(observation, hand=cards, legal_actions=legal)
+            swapped.append((out, into, changed))
+    if not swapped:
+        return ()
+    features = torch.from_numpy(np.stack([encode(o) for _, _, o in swapped]))
+    masks = torch.from_numpy(np.stack([legal_mask(o) for _, _, o in swapped]))
+    with torch.no_grad():
+        log_probs, _ = network(features, masks)
+    chances = log_probs.exp().numpy()
+    return tuple(
+        Counterfactual(
+            out,
+            into,
+            action_at(int(np.argmax(row)), changed),
+            float(row[action]),
+        )
+        for (out, into, changed), row in zip(swapped, chances, strict=True)
+    )

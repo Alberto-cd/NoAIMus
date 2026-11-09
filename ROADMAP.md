@@ -110,7 +110,7 @@ Shows why an agent makes each decision, so a human can learn to play mus from it
 - [x] Heuristic agents: the rule that fired and the thresholds it compared against
 - [x] Search agents: value and visit count per legal action, and the sampled hands behind them
 - [x] Neural agents: feature attribution (integrated gradients, SHAP) over the observation encoding
-- [ ] Neural agents: counterfactuals, for example how the decision changes if one card is swapped
+- [x] Neural agents: counterfactuals, for example how the decision changes if one card is swapped
 - [ ] Neural agents: probes for concepts in the hidden layers, such as hand strength or the partner's likely hand
 - [ ] Faithfulness checks: explanations change when the weights are randomised, and removing the top-attributed features changes the decision
 - [ ] Robustness checks: explanations stay the same under changes that should not matter, such as changing card suits or swapping cards that are equivalent in 8 reyes (3 for a king, 2 for an ace)
