@@ -43,6 +43,10 @@ class ISMCTSAgent(Agent):
     reading the others' moves, in playing them and the rollouts, and as the
     choice it starts from; the expert remains wherever the policy has nothing
     to say.
+
+    If no deal it can make fits what it has seen, which can happen after many
+    mus rounds have left few cards unseen, it plays the choice it starts from
+    and counts it in `unsearched`.
     """
 
     def __init__(
@@ -66,6 +70,8 @@ class ISMCTSAgent(Agent):
         self.exploration, self.confidence = exploration, confidence
         self._rng = random.Random(seed)
         self.blueprint = blueprint
+        # The decisions it could not search, and played as `_usual` would.
+        self.unsearched = 0
         self._usual: Agent = (
             ExpertAgent(rollout, seed)
             if blueprint is None
@@ -84,18 +90,23 @@ class ISMCTSAgent(Agent):
         if len(observation.legal_actions) == 1:
             return observation.legal_actions[0]
         usual = self._usual.act(observation)
-        tried, _, _ = ismcts(
-            position(observation),
-            list(astuple(self.rollout)),
-            self.objective,
-            self.iterations if self.seconds is None else 10**9,
-            self.seconds,
-            [self._rng.getrandbits(32), self._rng.getrandbits(32)],
-            self.slip,
-            list(self.bets),
-            self.exploration,
-            self.blueprint,
-        )
+        key = [self._rng.getrandbits(32), self._rng.getrandbits(32)]
+        try:
+            tried, _, _ = ismcts(
+                position(observation),
+                list(astuple(self.rollout)),
+                self.objective,
+                self.iterations if self.seconds is None else 10**9,
+                self.seconds,
+                key,
+                self.slip,
+                list(self.bets),
+                self.exploration,
+                self.blueprint,
+            )
+        except ValueError:
+            self.unsearched += 1
+            return usual
         # The action tried most, the better on average if two were tried as often.
         code, visits, mean, variance = max(tried, key=lambda t: (t[1], t[2]))
         if self.confidence is None:
