@@ -85,6 +85,14 @@ def search(
     slip: float | None = None,
     blueprint: RawPolicy | None = None,
 ) -> list[list[float]]: ...
+def deal_worlds(
+    position: RawPosition,
+    parameters: list[float],
+    count: int,
+    seed_key: list[int],
+    slip: float | None = None,
+    blueprint: RawPolicy | None = None,
+) -> list[list[list[int]]]: ...
 def ismcts(
     position: RawPosition,
     parameters: list[float],

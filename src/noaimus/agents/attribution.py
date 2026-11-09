@@ -9,38 +9,30 @@ The baseline is the typical observation unless another is given, so that what
 every position shares, such as the rules, is credited with nothing.
 """
 
-import random
 from functools import cache
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 import torch
 
 from noaimus.agents.neural import Network
-from noaimus.agents.tuned import TUNED_EXPERT
-from noaimus.engine import GameConfig
-from noaimus.env import Environment, encode
+from noaimus.env import FEATURES
 
 type Floats = npt.NDArray[np.float64]
 
 
-@cache
-def typical(games: int = 40) -> npt.NDArray[np.float32]:
-    """The mean encoded observation, over every decision with a choice in
-    `games` games between tuned experts, with the default rules."""
-    from noaimus.agents.expert import ExpertAgent
+# The typical observation, which `noaimus.runner.typical` computes.
+TYPICAL = Path(__file__).parent / "data" / "typical.npy"
 
-    rng = random.Random(0)
-    encoded = []
-    for seed in range(games):
-        agents = [ExpertAgent(TUNED_EXPERT, rng.randrange(2**32)) for _ in range(4)]
-        environment = Environment(GameConfig(), seed)
-        while (seat := environment.current_player) is not None:
-            seen = environment.observation()
-            if len(seen.legal_actions) > 1:
-                encoded.append(encode(seen))
-            environment.step(agents[seat].act(seen))
-    mean: npt.NDArray[np.float32] = np.mean(encoded, axis=0, dtype=np.float32)
+
+@cache
+def typical() -> npt.NDArray[np.float32]:
+    """The mean encoded observation, over every decision with a choice in 40
+    games between tuned experts, with the default rules."""
+    mean: npt.NDArray[np.float32] = np.load(TYPICAL)
+    if mean.shape != (len(FEATURES),):
+        raise ValueError(f"{TYPICAL} is for another encoding")
     return mean
 
 

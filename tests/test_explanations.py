@@ -1,12 +1,20 @@
 import random
 from collections.abc import Iterator
+from typing import Any
 
 import numpy as np
 import pytest
 import torch
 
 from helpers import STANDARD, table
-from noaimus.agents import AGENTS, ExpertAgent, HandStrengthAgent, NeuralAgent
+from noaimus.agents import (
+    AGENTS,
+    DeterminisedAgent,
+    ExpertAgent,
+    HandStrengthAgent,
+    ISMCTSAgent,
+    NeuralAgent,
+)
 from noaimus.agents.attribution import (
     integrated_gradients,
     log_odds,
@@ -22,6 +30,7 @@ from noaimus.env import (
     encode,
     legal_mask,
 )
+from noaimus.runner.typical import typical_observation
 
 _SEARCHING = {name for name in AGENTS if name.startswith(("determinised", "ismcts"))}
 
@@ -160,3 +169,34 @@ def test_a_network_names_the_features_that_moved_its_choice() -> None:
     assert all(f.name in FEATURES for f in explained.factors)
     total = sum(o.scores["probability"] for o in explained.options)
     assert total == pytest.approx(1, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda seed: DeterminisedAgent(seed, worlds=12, objective="chance"),
+        lambda seed: ISMCTSAgent(seed, seconds=None, iterations=40),
+    ],
+    ids=["determinised", "ismcts"],
+)
+def test_a_search_explains_the_decision_it_makes(build: Any) -> None:
+    acting, explaining = build(5), build(5)
+    explained_any = False
+    for seen in observations(1):
+        explained = explaining.explain(seen)
+        assert explained.action == acting.act(seen)
+        if not explained.options:
+            continue
+        explained_any = True
+        assert explained.action in {o.action for o in explained.options}
+        assert len(explained.worlds) == 5
+        for world in explained.worlds:
+            # Its own hand as it is, and no card dealt twice.
+            assert world[seen.seat] == seen.hand
+            dealt = [card for hand in world for card in hand]
+            assert len(set(dealt)) == 16
+    assert explained_any
+
+
+def test_the_typical_observation_kept_is_the_one_computed() -> None:
+    assert np.array_equal(typical(), typical_observation())

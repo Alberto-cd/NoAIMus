@@ -6,7 +6,7 @@ See "Explanations" in docs/STRATEGIES.md.
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from noaimus.engine import Action
+from noaimus.engine import Action, Card
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,10 +37,13 @@ class Explanation:
     """A decision and why it was made.
 
     `summary` is a sentence a player can read; `factors` and `options` are the
-    numbers behind it, for a table or a chart.
+    numbers behind it, for a table or a chart. A search adds `worlds`: some of
+    the ways it took the hidden cards to lie, each as the four hands by seat,
+    its own among them.
     """
 
     action: Action
     summary: str
     factors: tuple[Factor, ...] = ()
     options: tuple[Option, ...] = ()
+    worlds: tuple[tuple[tuple[Card, ...], ...], ...] = ()

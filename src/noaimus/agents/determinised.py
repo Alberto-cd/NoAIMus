@@ -10,15 +10,48 @@ from typing import Literal
 
 import numpy as np
 
-from noaimus._core import RawPolicy, search
+from noaimus._core import RawPolicy, deal_worlds, search
 from noaimus.agents.cfr import CFRAgent
 from noaimus.agents.expert import ExpertAgent, ExpertParameters
 from noaimus.agents.tuned import TUNED_EXPERT
-from noaimus.core import encode, position
-from noaimus.engine import Action, Envido
-from noaimus.env import Agent, Observation
+from noaimus.core import CARDS, encode, position
+from noaimus.engine import Action, Card, Envido
+from noaimus.env import Agent, Explanation, Factor, Observation, Option
+from noaimus.env.text import action_text
 
 type Objective = Literal["stones", "game", "chance"]
+type Worlds = tuple[tuple[tuple[Card, ...], ...], ...]
+
+# How many of the worlds a search deals an explanation shows.
+SHOWN_WORLDS = 5
+
+
+def sampled_worlds(
+    observation: Observation,
+    key: list[int],
+    rollout: ExpertParameters,
+    slip: float | None,
+    blueprint: RawPolicy | None,
+) -> Worlds:
+    """Worlds dealt from the observation as a search with `key` deals them."""
+    dealt = deal_worlds(
+        position(observation),
+        list(astuple(rollout)),
+        SHOWN_WORLDS,
+        key,
+        slip,
+        blueprint,
+    )
+    return tuple(
+        tuple(tuple(CARDS[card] for card in hand) for hand in world) for world in dealt
+    )
+
+
+def value_text(value: float, objective: Objective) -> str:
+    """A searched value as a player reads it."""
+    if objective == "stones":
+        return f"{value:+.2f} stones"
+    return f"a {value:.0%} chance of winning the game"
 
 
 class DeterminisedAgent(Agent):
@@ -91,12 +124,71 @@ class DeterminisedAgent(Agent):
         return f"{type(self).__name__}({self.objective}, {budget}, {reads}{model})"
 
     def act(self, observation: Observation) -> Action:
+        return self._search(observation)[0]
+
+    def explain(self, observation: Observation) -> Explanation:
+        """Each action's mean value over the deals searched, against the
+        expert's choice, and some of the deals."""
+        action, usual, options, values, key = self._search(observation)
+        played = action_text(action)
+        if values is None:
+            if key is None:
+                return Explanation(action, f"Plays {played}: it weighs nothing else.")
+            summary = (
+                f"Plays {played}, as the expert would: no deal of the hidden cards "
+                f"fits all it has seen, so it could not search."
+            )
+            return Explanation(action, summary)
+        assert key is not None
+        dealt = len(values)
+        means = values.mean(axis=0)
+        errors = values.std(axis=0, ddof=1) / np.sqrt(dealt) if dealt > 1 else 0 * means
+        weighed = tuple(
+            Option(o, {"mean value": float(m), "standard error": float(e)})
+            for o, m, e in zip(options, means, errors, strict=True)
+        )
+        mine = float(means[options.index(action)])
+        theirs = float(means[options.index(usual)])
+        best = options[int(np.argmax(means))]
+        found = f"over {dealt} deals of the hidden cards"
+        if action != usual:
+            summary = (
+                f"Plays {played} rather than the expert's {action_text(usual)}: "
+                f"{found} it came to {value_text(mine, self.objective)}, against "
+                f"{value_text(theirs, self.objective)}, enough better to be sure."
+            )
+        elif best != usual:
+            summary = (
+                f"Plays {played}, as the expert would: {found} "
+                f"{action_text(best)} came to "
+                f"{value_text(float(means.max()), self.objective)}, against "
+                f"{value_text(mine, self.objective)}, but not by enough to be sure."
+            )
+        else:
+            summary = (
+                f"Plays {played}, as the expert would: {found} it came to "
+                f"{value_text(mine, self.objective)}, the best of every action."
+            )
+        factors = (
+            Factor("deals searched", dealt),
+            Factor(f"mean value of {played}", mine),
+        )
+        worlds = sampled_worlds(
+            observation, key, self.rollout, self.slip, self.blueprint
+        )
+        return Explanation(action, summary, factors, weighed, worlds)
+
+    def _search(
+        self, observation: Observation
+    ) -> tuple[Action, Action, list[Action], np.ndarray | None, list[int] | None]:
+        """The action, the expert's, the options weighed, their values in each
+        deal, and the search's key."""
         usual = self._usual.act(observation)
         options = self.candidates(observation.legal_actions)
         if usual not in options:
             options.append(usual)
         if len(options) == 1:
-            return options[0]
+            return options[0], usual, options, None, None
         key = [self._rng.getrandbits(32), self._rng.getrandbits(32)]
         try:
             searched = search(
@@ -112,17 +204,18 @@ class DeterminisedAgent(Agent):
             )
         except ValueError:
             self.unsearched += 1
-            return usual
+            return usual, usual, options, None, key
         values = np.array(searched)
         # The first of the best, in the engine's order of the legal actions.
         best = int(np.argmax(values.mean(axis=0)))
         if self.confidence is None:
-            return options[best]
+            return options[best], usual, options, values, key
         gain = values[:, best] - values[:, options.index(usual)]
         if len(gain) < 2:
-            return usual
+            return usual, usual, options, values, key
         error = gain.std(ddof=1) / np.sqrt(len(gain))
-        return options[best] if gain.mean() > self.confidence * error else usual
+        sure = gain.mean() > self.confidence * error
+        return (options[best] if sure else usual), usual, options, values, key
 
     def candidates(self, legal: Sequence[Action]) -> list[Action]:
         """The legal actions it considers."""
