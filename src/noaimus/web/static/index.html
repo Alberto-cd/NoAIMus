@@ -79,6 +79,12 @@
   <div class="explain-head">
     <h2>Explain</h2>
     <label>Agent <select id="explain-agent"><option value="">off</option></select></label>
+    <label title="How a network's choice is shared among the features">Attribution
+      <select id="explain-method">
+        <option value="integrated gradients">integrated gradients</option>
+        <option value="shapley">Shapley values</option>
+      </select>
+    </label>
   </div>
   <div id="explanation" aria-live="polite"></div>
 </section>

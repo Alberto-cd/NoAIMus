@@ -614,16 +614,20 @@ function number(value) {
 
 // The request that explains the frame shown, and the key it is kept under.
 function explainRequest(agent) {
+  const attribution = $("#explain-method").value;
   const f = frame();
   if (!f || f.turn === null || f.phase === "showdown") return { why: "No one is to act here." };
   const game = state.game;
   if (state.mode === "play") {
     if (!isMyTurn()) return { why: "While playing, only your own turns are explained." };
-    return { key: `play|${game.id}|${game.frames.length}|${agent}`, body: { agent, game: game.id } };
+    return {
+      key: `play|${game.id}|${game.frames.length}|${agent}|${attribution}`,
+      body: { agent, attribution, game: game.id },
+    };
   }
   return {
-    key: `${state.mode}|${game.seed}|${f.moves}|${agent}`,
-    body: { agent, record: game.record, moves: f.moves },
+    key: `${state.mode}|${game.seed}|${f.moves}|${agent}|${attribution}`,
+    body: { agent, attribution, record: game.record, moves: f.moves },
   };
 }
 
@@ -713,7 +717,8 @@ function factorsHtml(x) {
     return `<tr><th scope="row">${esc(f.name)}</th><td>${number(f.value)}</td>
       <td class="barcell"><span class="axis"></span>${bar}</td><td>${w >= 0 ? "+" : ""}${w.toFixed(2)}</td></tr>`;
   }).join("");
-  return `<section><h3>What moved it <span class="muted">(log-odds; + towards the move)</span></h3>
+  const method = x.attribution === "shapley" ? "Shapley values" : "integrated gradients";
+  return `<section><h3>What moved it <span class="muted">(${method} of the log-odds; + towards the move)</span></h3>
     <table class="xtable"><tbody>${rows}</tbody></table></section>`;
 }
 
@@ -866,6 +871,7 @@ async function setup() {
   const explainer = $("#explain-agent");
   explainer.insertAdjacentHTML("beforeend", agents.map((name) => `<option>${esc(name)}</option>`).join(""));
   explainer.addEventListener("change", renderExplain);
+  $("#explain-method").addEventListener("change", renderExplain);
   selectTab(state.mode);
   render();
 

@@ -301,3 +301,24 @@ def test_a_position_that_is_not_in_the_record_is_refused() -> None:
     for moves in (-1, len(record["actions"]) + 1, len(record["actions"])):
         request = {"agent": "expert", "record": record, "moves": moves}
         assert post(app, "/api/explain", request)[0] == 400
+
+
+def test_a_network_is_explained_by_the_attribution_asked_for() -> None:
+    app = App()
+    _, game = post(
+        app, "/api/watch", {"first": "ppo-v2", "second": "expert", "seed": 4}
+    )
+    request = {"agent": "ppo-v2", "record": game["record"], "moves": 0}
+    weights = {}
+    for method in ("integrated gradients", "shapley"):
+        status, explained = post(
+            app, "/api/explain", {**request, "attribution": method}
+        )
+        assert status == 200
+        assert explained["attribution"] == method
+        weights[method] = [f["weight"] for f in explained["factors"]]
+    assert weights["integrated gradients"] != weights["shapley"]
+    status, _ = post(app, "/api/explain", {**request, "attribution": "lime"})
+    assert status == 400
+    _, explained = post(app, "/api/explain", {**request, "agent": "expert"})
+    assert explained["attribution"] is None

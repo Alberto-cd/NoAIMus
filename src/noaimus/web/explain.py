@@ -6,23 +6,40 @@ do in a position of a game, and why; its answer goes to the page as plain JSON.
 
 from typing import Any
 
-from noaimus.agents import AGENTS
+from noaimus.agents import AGENTS, NeuralAgent
 from noaimus.engine import Action
 from noaimus.env import Environment, Explanation, Observation, action_text, card_text
 from noaimus.runner.game import GameRecord, agent_seeds
 from noaimus.runner.log import encode_action
 from noaimus.web.table import encode_card
 
+ATTRIBUTIONS = ("integrated gradients", "shapley")
 
-def explain_position(name: str, environment: Environment, seed: int) -> dict[str, Any]:
+
+def explain_position(
+    name: str,
+    environment: Environment,
+    seed: int,
+    attribution: str = "integrated gradients",
+) -> dict[str, Any]:
     """What the agent called `name` would do at the current player's turn, and
-    why, as JSON. The agent is new, so it remembers nothing of earlier hands."""
+    why, as JSON. The agent is new, so it remembers nothing of earlier hands.
+
+    A neural agent shares its choice among the features by `attribution`,
+    "integrated gradients" or "shapley"; other agents ignore it.
+    """
     seat = environment.current_player
     if seat is None:
         raise ValueError("the game is over, so there is no decision to explain")
+    if attribution not in ATTRIBUTIONS:
+        raise ValueError("attribution is 'integrated gradients' or 'shapley'")
     observation = environment.observation()
     agent = AGENTS[name](agent_seeds(seed)[seat])
-    return explanation_json(agent.explain(observation), observation, name)
+    if isinstance(agent, NeuralAgent):
+        agent.attribution = attribution
+    told = explanation_json(agent.explain(observation), observation, name)
+    told["attribution"] = attribution if isinstance(agent, NeuralAgent) else None
+    return told
 
 
 def position_in(record: GameRecord, moves: int) -> Environment:

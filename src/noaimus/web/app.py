@@ -65,7 +65,7 @@ from noaimus.web.dashboard import (
     evaluation_view,
     tournament_view,
 )
-from noaimus.web.explain import explain_position, position_in
+from noaimus.web.explain import ATTRIBUTIONS, explain_position, position_in
 from noaimus.web.table import Table
 
 # Games being played, oldest first. The oldest are dropped past this many.
@@ -267,6 +267,9 @@ class App:
 
     def _explain(self, data: dict[str, Any]) -> dict[str, Any]:
         name = _agent(data, "agent")
+        attribution = str(data.get("attribution", "integrated gradients"))
+        if attribution not in ATTRIBUTIONS:
+            raise RequestError("attribution is 'integrated gradients' or 'shapley'")
         if "game" in data:
             # A game being played is explained only from the person's seat, at
             # the person's turn: the others' cards stay hidden.
@@ -277,7 +280,7 @@ class App:
                 environment = game.table.environment
                 if environment.current_player != 0:
                     raise RequestError("only your own turn is explained")
-                return explain_position(name, environment, game.seed)
+                return explain_position(name, environment, game.seed, attribution)
         try:
             record = from_json(json.dumps(data["record"]))
             environment = position_in(record, int(data["moves"]))
@@ -285,7 +288,7 @@ class App:
             raise RequestError("that is not a position of a game record") from error
         if environment.current_player is None:
             raise RequestError("the game is over, so there is no decision to explain")
-        return explain_position(name, environment, record.seed)
+        return explain_position(name, environment, record.seed, attribution)
 
     def _watch(self, data: dict[str, Any]) -> dict[str, Any]:
         first, second = _agent(data, "first"), _agent(data, "second")
