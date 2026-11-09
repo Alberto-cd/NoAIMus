@@ -359,6 +359,20 @@ What the tuning changed, from the defaults:
 
 Its bluffs in pares and juego come cheap: only those who have pares or juego play those lances, so a bet there gives little away, and an opponent who holds them and accepts would have won anyway. Over the whole game a third of its bets are bluffs. It has only been tuned and tested against these opponents: a player who calls its bluffs in pares and juego, or punishes its steals from the last seat, may well beat it.
 
+## Explanations
+
+Every agent can say why it makes a decision: `agent.explain(observation)` makes the decision `act` would, drawing any random choice the same way, and returns it with an `Explanation`:
+
+| Part | Holds |
+| --- | --- |
+| `summary` | A sentence a player can read |
+| `factors` | The quantities that weighed in it, each with its name and value, and either the threshold a rule compared it with or, for an attribution, how far it pushed towards the action |
+| `options` | The actions weighed, each with what the agent made of it: a probability, a mean value, a number of visits |
+
+An agent that cannot say why gives its decision and no reasons.
+
+**Heuristic agents** name the rule that decided and the numbers it compared. The expert, holding S 7 6 5 against a bet of 5 in grande: "Declines envido 5: it has a 1% chance of beating them in grande, reading their bet as a sign of a good hand, less than the 50% that would make risking 5 stones worth more than giving up 1." Discarding, it weighs every discard by what the hand it leaves is worth after the draw, and a tuned expert says when it bluffs and how often it does. `hand-strength` names the strength it compared and its threshold, `random` the chance it gave each action, and `passive` its one rule.
+
 ## Training
 
 For every strategy that needs training, the repo will hold:

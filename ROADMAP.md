@@ -106,8 +106,8 @@ The agents turned out to go round in a circle, so no one agent is strongest agai
 
 Shows why an agent makes each decision, so a human can learn to play mus from it. Explanations for neural agents are the priority.
 
-- [ ] Common explanation interface: each agent returns its decision together with an explanation
-- [ ] Heuristic agents: the rule that fired and the thresholds it compared against
+- [x] Common explanation interface: each agent returns its decision together with an explanation
+- [x] Heuristic agents: the rule that fired and the thresholds it compared against
 - [ ] Search agents: value and visit count per legal action, and the sampled hands behind them
 - [ ] Neural agents: feature attribution (integrated gradients, SHAP) over the observation encoding
 - [ ] Neural agents: counterfactuals, for example how the decision changes if one card is swapped
