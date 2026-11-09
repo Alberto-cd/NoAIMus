@@ -237,3 +237,14 @@ def test_counterfactual_discards_throw_cards_of_the_changed_hand() -> None:
         changed = {swap.into if card == swap.out else card for card in seen.hand}
         assert isinstance(swap.action, Discard)
         assert swap.action.cards <= changed
+
+
+def test_a_cfr_policy_gives_how_often_it_plays_each_choice() -> None:
+    environment = table(*STANDARD, mano=0, score=(12, 30))
+    for action in (NoMus(), Paso(), Envido(5)):
+        environment.step(action)
+    explained = AGENTS["cfr"](0).explain(environment.observation())
+    assert "CFR policy" in explained.summary
+    total = sum(o.scores["probability"] for o in explained.options)
+    assert total == pytest.approx(1)
+    assert explained.action in {o.action for o in explained.options}
