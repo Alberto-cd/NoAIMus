@@ -373,6 +373,15 @@ An agent that cannot say why gives its decision and no reasons.
 
 **Heuristic agents** name the rule that decided and the numbers it compared. The expert, holding S 7 6 5 against a bet of 5 in grande: "Declines envido 5: it has a 1% chance of beating them in grande, reading their bet as a sign of a good hand, less than the 50% that would make risking 5 stones worth more than giving up 1." Discarding, it weighs every discard by what the hand it leaves is worth after the draw, and a tuned expert says when it bluffs and how often it does. `hand-strength` names the strength it compared and its threshold, `random` the chance it gave each action, and `passive` its one rule.
 
+**Neural agents** give the probability of each action their policy might have played, and the features of the [encoding](ENVIRONMENT.md#encoding) that moved the one it chose most, by name. An attribution says how much a feature moved the action's log-odds, log *p* / (1 − *p*), from the typical observation, the mean of every encoded decision in 40 games between tuned experts, to the one seen: positive for a feature that pushed towards the action, negative for one that pushed away. Log-odds rather than the probability, since a policy is often all but sure of its choice, and its probability then barely moves even when a feature counts; the typical observation rather than one with every feature at 0, since a blank observation is unlike any the network met, and against it what every position shares, the rules among them, would be credited with the decision.
+
+Two methods are available, and their attributions both add up to the change in log-odds:
+
+- **Integrated gradients**, the default: the gradient averaged along the straight line from the typical observation to the one seen, times how far each feature moved. Its total is right within the error of the average, which 64 steps keep small.
+- **Sampled Shapley values**, `NeuralAgent(..., attribution="shapley")`: in 16 random orders the features are switched from their typical value to theirs one at a time, each credited with the change it makes. Its total is exact, and a feature at its typical value is credited with nothing.
+
+`ppo-v2`, holding S 7 6 5 against a bet of 5 in grande at 12 to 30: "Plays no quiero, which its policy gives a 100% chance; in log-odds, most moved by bet: open (−2.0), score: them (−1.8), bet: stake (+1.5)." The Shapley values put the same three first.
+
 ## Training
 
 For every strategy that needs training, the repo will hold:

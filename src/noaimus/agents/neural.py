@@ -17,8 +17,12 @@ from noaimus.env import (
     ACTIONS,
     FEATURES,
     Agent,
+    Explanation,
+    Factor,
     Observation,
+    Option,
     action_at,
+    action_text,
     encode,
     legal_mask,
 )
@@ -163,6 +167,11 @@ class NeuralAgent(Agent):
     With `greedy`, it plays the action the policy likes most instead. With
     `record`, it keeps every decision it draws in `decisions`, for training; a
     decision with only one legal action is played without being kept.
+
+    Asked to explain, it gives the probability of every action it might have
+    played and the features that moved the one it chose most, by integrated
+    gradients from the typical observation, or by sampled Shapley values if
+    `attribution` is "shapley".
     """
 
     def __init__(
@@ -172,15 +181,22 @@ class NeuralAgent(Agent):
         *,
         greedy: bool = False,
         record: bool = False,
+        attribution: str = "integrated gradients",
     ) -> None:
+        if attribution not in ("integrated gradients", "shapley"):
+            raise ValueError("attribution is 'integrated gradients' or 'shapley'")
         self.network = network
         self.greedy = greedy
+        self.attribution = attribution
         self._rng = np.random.default_rng(seed)
         self.decisions: list[Decision] | None = [] if record else None
 
     def act(self, observation: Observation) -> Action:
         if len(observation.legal_actions) == 1:
             return observation.legal_actions[0]
+        return action_at(self._decide(observation).action, observation)
+
+    def _decide(self, observation: Observation) -> Decision:
         features = encode(observation)
         mask = legal_mask(observation)
         with torch.inference_mode():
@@ -196,8 +212,48 @@ class NeuralAgent(Agent):
             cumulative = np.cumsum(np.exp(chances.astype(np.float64)))
             drawn = self._rng.random() * cumulative[-1]
             index = int(np.searchsorted(cumulative, drawn, side="right"))
+        decision = Decision(
+            features, mask, index, float(chances[index]), float(values[0])
+        )
         if self.decisions is not None:
-            self.decisions.append(
-                Decision(features, mask, index, float(chances[index]), float(values[0]))
+            self.decisions.append(decision)
+        return decision
+
+    def explain(self, observation: Observation, top: int = 6) -> Explanation:
+        """The policy's odds, and the `top` features that moved the choice most."""
+        from noaimus.agents.attribution import integrated_gradients, shapley
+
+        if len(observation.legal_actions) == 1:
+            (only,) = observation.legal_actions
+            return Explanation(only, "Plays the only legal action.")
+        decision = self._decide(observation)
+        action = action_at(decision.action, observation)
+        with torch.inference_mode():
+            log_probs, _ = self.network(
+                torch.from_numpy(decision.features)[None],
+                torch.from_numpy(decision.mask)[None],
             )
-        return action_at(index, observation)
+        chances = log_probs[0].exp().numpy()
+        options = tuple(
+            Option(action_at(int(i), observation), {"probability": float(chances[i])})
+            for i in np.flatnonzero(chances > 1e-4)
+        )
+        attribute = integrated_gradients if self.attribution != "shapley" else shapley
+        shares = attribute(
+            self.network, decision.features, decision.mask, decision.action
+        )
+        strongest = np.argsort(-np.abs(shares))[:top]
+        factors = tuple(
+            Factor(FEATURES[i], float(decision.features[i]), weight=float(shares[i]))
+            for i in strongest
+            if shares[i] != 0
+        )
+        chance = float(chances[decision.action])
+        named = [f"{f.name} ({f.weight:+.1f})" for f in factors[:3] if f.weight]
+        because = f"; in log-odds, most moved by {', '.join(named)}" if named else ""
+        summary = (
+            f"Plays {action_text(action)}, which its policy gives a {chance:.0%} "
+            f"chance{because}. The value it sees in the position is "
+            f"{decision.value:+.2f}."
+        )
+        return Explanation(action, summary, factors, options)

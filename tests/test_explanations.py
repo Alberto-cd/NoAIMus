@@ -1,12 +1,27 @@
 import random
 from collections.abc import Iterator
 
+import numpy as np
 import pytest
+import torch
 
 from helpers import STANDARD, table
-from noaimus.agents import AGENTS, ExpertAgent, HandStrengthAgent
+from noaimus.agents import AGENTS, ExpertAgent, HandStrengthAgent, NeuralAgent
+from noaimus.agents.attribution import (
+    integrated_gradients,
+    log_odds,
+    shapley,
+    typical,
+)
 from noaimus.engine import Discard, Envido, GameConfig, NoMus, NoQuiero, Paso
-from noaimus.env import Environment, Observation
+from noaimus.env import (
+    ACTIONS,
+    FEATURES,
+    Environment,
+    Observation,
+    encode,
+    legal_mask,
+)
 
 _SEARCHING = {name for name in AGENTS if name.startswith(("determinised", "ismcts"))}
 
@@ -96,3 +111,52 @@ def test_a_random_agent_gives_the_chance_of_every_action() -> None:
     assert len(explained.options) == len(seen.legal_actions)
     total = sum(o.scores["probability"] for o in explained.options)
     assert total == pytest.approx(1)
+
+
+def _decision() -> tuple[NeuralAgent, Observation]:
+    environment = table(*STANDARD, mano=0, score=(12, 30))
+    for action in (NoMus(), Paso(), Envido(5)):
+        environment.step(action)
+    agent = AGENTS["ppo-v2"](0)
+    assert isinstance(agent, NeuralAgent)
+    return agent, environment.observation()
+
+
+def _change(agent: NeuralAgent, seen: Observation, action: int) -> float:
+    """How far the action's log-odds move from the typical observation."""
+    mask = torch.from_numpy(legal_mask(seen))[None]
+    both = torch.from_numpy(np.stack([encode(seen), typical()]))
+    with torch.no_grad():
+        odds = log_odds(agent.network, both, mask, action)
+    return float(odds[0] - odds[1])
+
+
+def test_integrated_gradients_share_out_the_change_in_log_odds() -> None:
+    agent, seen = _decision()
+    action = ACTIONS.index("no quiero")
+    shares = integrated_gradients(
+        agent.network, encode(seen), legal_mask(seen), action, steps=512
+    )
+    assert shares.sum() == pytest.approx(_change(agent, seen, action), abs=0.05)
+
+
+def test_shapley_values_share_out_the_change_in_log_odds_exactly() -> None:
+    agent, seen = _decision()
+    action = ACTIONS.index("no quiero")
+    features = encode(seen)
+    values = shapley(agent.network, features, legal_mask(seen), action)
+    assert values.sum() == pytest.approx(_change(agent, seen, action), abs=1e-3)
+    # A feature at its typical value is credited with nothing.
+    assert not values[features == typical()].any()
+
+
+def test_a_network_names_the_features_that_moved_its_choice() -> None:
+    agent, seen = _decision()
+    explained = agent.explain(seen)
+    assert explained.action == NoQuiero()
+    assert len(explained.factors) == 6
+    weights = [abs(f.weight or 0) for f in explained.factors]
+    assert weights == sorted(weights, reverse=True)
+    assert all(f.name in FEATURES for f in explained.factors)
+    total = sum(o.scores["probability"] for o in explained.options)
+    assert total == pytest.approx(1, abs=1e-3)
