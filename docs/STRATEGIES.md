@@ -386,6 +386,24 @@ A network also says what it would do with one card of its hand swapped for a car
 
 `ppo-v2`, holding S 7 6 5 against a bet of 5 in grande at 12 to 30: "Plays no quiero, which its policy gives a 100% chance; in log-odds, most moved by bet: open (−2.0), score: them (−1.8), bet: stake (+1.5). … With R in place of 5, it would most likely play quiero." The Shapley values put the same three first, and a king in place of any of its cards is the only swap that makes it accept.
 
+### Checking the explanations
+
+An attribution can look plausible and still say little about the network. `python -m noaimus.runner.checks faithfulness|robustness|seeds` tests those of `ppo-v2` on the decisions it makes in 20 games against `tuned-expert`, 993 decisions in all, each explained for the action it likes most, and keeps what it found in `runs/explanations/`. Attributions are compared over the features that differ from the typical observation, the only ones they can credit, by their rank correlation.
+
+**Faithfulness: the explanations follow the network.**
+
+| Test | Integrated gradients | Shapley values |
+| --- | --- | --- |
+| Rank correlation with the attributions of the network with its heads drawn anew | 0.22 | 0.22 |
+| … with every weight drawn anew | −0.03 | −0.02 |
+| Change in log-odds with the top feature set to its typical value, against a random one | 1.98 against 0.10 | 2.06 against 0.11 |
+| … the top 3, against 3 at random | 1.94 against 0.25 | 2.14 against 0.24 |
+| … the top 5, against 5 at random | 2.38 against 0.39 | 2.47 against 0.32 |
+
+With every weight drawn anew, the attributions are unrelated to the trained network's, so they come from what it learned rather than from the inputs alone; with only the heads drawn anew, they keep a little of their order, as the trained hidden layers remain. Setting the most credited feature to its typical value moves the decision about twenty times as far as setting a random one. Three features move it little more than one, and sometimes less, since features act together: taking away the second can undo some of what taking away the first did.
+
+**Robustness: the explanations ignore what should not matter.** Moving every suit round, and swapping a rey for a 3 or an as for a 2 in 8 reyes in the 866 decisions where the hand had one and no card had been thrown, changes no attribution at all, by either method: the encoding counts cards by rank, so the network cannot tell such hands apart. The Shapley values sampled from two seeds agree, with a rank correlation of 0.93 and 86% of the five largest in common; the two methods agree as much with each other, at 0.92.
+
 ## Training
 
 For every strategy that needs training, the repo will hold:

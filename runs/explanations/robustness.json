@@ -1,0 +1,35 @@
+{
+  "decisions": 993,
+  "integrated gradients": {
+    "largest change with the suits moved": 0.0,
+    "largest change with a card of the same rank": 0.0,
+    "decisions with a card of the same rank to swap": 866
+  },
+  "shapley": {
+    "largest change with the suits moved": 0.0,
+    "largest change with a card of the same rank": 0.0,
+    "decisions with a card of the same rank to swap": 866
+  },
+  "shapley, seed 0 against seed 1": {
+    "rank correlation": {
+      "mean": 0.9308957051940187,
+      "low": 0.8337643255950633,
+      "high": 0.9838612988539525,
+      "count": 993
+    },
+    "share of the top 5 in common": {
+      "mean": 0.8586102719033233,
+      "low": 0.6,
+      "high": 1.0,
+      "count": 993
+    }
+  },
+  "shapley against integrated gradients": {
+    "rank correlation": {
+      "mean": 0.916162936188185,
+      "low": 0.7896161141239015,
+      "high": 0.9848171399567228,
+      "count": 993
+    }
+  }
+}
