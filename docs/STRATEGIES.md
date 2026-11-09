@@ -404,6 +404,21 @@ With every weight drawn anew, the attributions are unrelated to the trained netw
 
 **Robustness: the explanations ignore what should not matter.** Moving every suit round, and swapping a rey for a 3 or an as for a 2 in 8 reyes in the 866 decisions where the hand had one and no card had been thrown, changes no attribution at all, by either method: the encoding counts cards by rank, so the network cannot tell such hands apart. The Shapley values sampled from two seeds agree, with a rank correlation of 0.93 and 86% of the five largest in common; the two methods agree as much with each other, at 0.92.
 
+### Probes
+
+What do a network's hidden layers know? `python -m noaimus.runner.probes` reads concepts from `ppo-v2`'s inputs and from each of its hidden layers by ridge regression, on its decisions in 200 games against `tuned-expert` with every hand whole, 9,509 in all. Each probe is fitted on three quarters of the games, its penalty chosen by holding out each of those quarters in turn, and scored by its R² on the decisions of the last quarter, 2,427 of them. The same layers of a network with its weights drawn anew show how much any such layer would make of the inputs. The results are kept in `runs/explanations/probes.json`.
+
+| Concept | Inputs | Hidden layer 1 | Hidden layer 2 | Layer 1, weights drawn anew | Layer 2, weights drawn anew |
+| --- | --- | --- | --- | --- | --- |
+| Own strength in grande | 1.00 | 0.99 | 0.95 | 0.99 | 0.96 |
+| Partner's strength in grande | 0.14 | 0.08 | 0.05 | 0.07 | 0.05 |
+| Partner's strength in chica | 0.12 | 0.07 | 0.06 | 0.06 | 0.06 |
+| Partner has pares | 0.21 | 0.19 | 0.16 | 0.20 | 0.19 |
+| Partner has juego | 0.10 | 0.06 | 0.04 | 0.05 | 0.04 |
+| Best opponent's strength in grande | 0.32 | 0.28 | 0.21 | 0.26 | 0.21 |
+
+Its own strength, a feature of the encoding, is read from every layer, as it should be. What it cannot see is another matter: the inputs tell a little of the partner's and the opponents' hands, through their bets and declarations, and the hidden layers keep less of that than the inputs hold, the second less than the first, and no more than layers with their weights drawn at random. `ppo-v2` does not work out what the others hold: it plays on its own hand and the state of the table, which fits how often it folds, and what a player who bets with anything takes from it.
+
 ## Training
 
 For every strategy that needs training, the repo will hold:
