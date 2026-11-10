@@ -327,7 +327,7 @@ A checkpoint is taken every `--checkpoint-every` trials or generations, and ever
 `tuned-expert` is the expert with the parameters found by CMA-ES, scored by matches won, with the default pool of `hand-strength`, `expert`, `self` and `random-low`:
 
 ```sh
-uv run noaimus tune runs/expert-cma.jsonl --method cma-es --generations 150 --deals 100 --checkpoint-every 10 --seed 1
+uv run noaimus tune runs/expert-cma-mixed.jsonl --method cma-es --generations 150 --deals 100 --checkpoint-every 10 --seed 1
 ```
 
 The run took 45 minutes on 8 processes. Each generation played 12 sets of parameters and their mean on 100 deals. The parameters are those of the last checkpoint, rounded to three decimals, in `src/noaimus/agents/tuned.py`. In its evaluations, on deals the tuning never played, its win rate against the expert rose from 50% for the untuned agent to 62.0% (57.3% to 66.5%) at the last checkpoint. On 500 deals from seed 2, used by neither, it beats the expert in 61.5% of 1000 games (59.5% to 63.4%), at +0.73 stones per hand.

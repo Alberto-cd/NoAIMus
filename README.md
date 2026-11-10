@@ -6,7 +6,7 @@ The name is a pun on *"no hay mus"*, the call that ends the card-swapping and st
 
 NoAIMus is a simulation environment for the Spanish card game **mus**, built to pit different playing strategies against each other and measure which ones play best.
 
-> **Status: early development.** The rules engine, the agent interface and the rule-based baseline agents are implemented; a person can play against them from the terminal or the browser, and a tournament compares them with each other. A dashboard in the browser follows training runs as they go and compares them. Searches over many deals of the unseen cards, an information-set Monte Carlo tree search and a determinised Monte Carlo search, beat the expert with its parameters tuned by CMA-ES in about three games out of four. A policy found by counterfactual regret minimisation (CFR) for an abstraction of one hand beats those searches, and searches that model the others as that policy rank first of all, though the tuned expert beats them; the agents go round in a circle, and the one that comes nearest to beating them all is a CFR policy trained partly against the tuned expert. Nothing has been trained by reinforcement learning yet. The documents below describe what the project will be; anything marked *open decision* has not been settled.
+> **Status.** The rules engine, the agent interface and agents of every planned kind are implemented: rule-based baselines, a hand-written expert tuned by CMA-ES, policies found by counterfactual regret minimisation (CFR), determinised Monte Carlo and information-set Monte Carlo tree searches, and neural networks trained by PPO self-play. A person can play against any of them in the terminal or the browser, and have any decision explained. Tournaments rank them; the strongest are the networks and the searches that model the others as a CFR policy, and the agents go round in a circle rather than one beating all. A dashboard in the browser follows training runs, ranks every agent across the saved tournaments, and shows whether the explanations can be trusted. Anything marked *open decision* in the documents below has not been settled.
 
 ## What this project is
 
@@ -18,7 +18,7 @@ NoAIMus has three parts:
 2. **Strategies** — agents that play in the environment, from simple baselines to learned policies.
 3. **Analysis** — tournaments and metrics that compare strategies against each other.
 
-## Planned strategies
+## Strategies
 
 | Family | Examples | Needs training |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ NoAIMus has three parts:
 | Game-theoretic / search | CFR variants, Monte Carlo sampling, information-set MCTS | Some |
 | Optimization | Evolutionary or Bayesian tuning of parametrised heuristics | Yes |
 
-Where a strategy needs training, the repo will include the training code and the configuration used, so results can be reproduced.
+Where a strategy needs training, the repo includes the training code and the configuration used, and [docs/REPRODUCING.md](docs/REPRODUCING.md) gives the command behind every result.
 
 ## Rule variants
 
@@ -47,12 +47,13 @@ See [docs/RULES.md](docs/RULES.md) for the full rules as the environment impleme
 | [docs/RULES.md](docs/RULES.md) | The rules of mus as implemented: deck, phases, betting, scoring |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Environment design: observations, actions, rewards, configuration |
 | [docs/STRATEGIES.md](docs/STRATEGIES.md) | Strategy families, training, and how strategies are compared |
+| [docs/REPRODUCING.md](docs/REPRODUCING.md) | How to make every result again: the command, the time and how exactly it reproduces |
 | [ROADMAP.md](ROADMAP.md) | Milestones and open decisions |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
 
 ## Getting started
 
-With [uv](https://docs.astral.sh/uv/) installed, play a game against the baseline agents, then look back at it with every hand face up:
+With [uv](https://docs.astral.sh/uv/) installed (the first run builds the Rust core, with the Rust pinned in `rust-toolchain.toml`; see [docs/REPRODUCING.md](docs/REPRODUCING.md#setting-up)), play a game against the baseline agents, then look back at it with every hand face up:
 
 ```sh
 uv run noaimus play --log game.json
