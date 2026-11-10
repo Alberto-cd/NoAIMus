@@ -10,6 +10,7 @@ const dash = {
   overview: null, // every agent ranked together, once loaded
   explanations: null, // every check of the explanations, once loaded
   family: "all", // the kind of agent the overview shows, or "all"
+  eachOpponent: false, // whether a run's curves show each opponent, or all together
   opened: new Set(), // the checks whose numbers are shown
   files: [],
   root: null,
@@ -415,6 +416,40 @@ function settingValue(value) {
   return String(value);
 }
 
+// The run's summary: what it is, how it ended, and how strong it got.
+function runSummaryHtml(run) {
+  const curves = run.curves;
+  const last = curves.at(-1);
+  const best = curves.reduce((a, c) => (!a || c.overall.win_rate.value > a.overall.win_rate.value ? c : a), null);
+  const method = METHODS_OF_RUNS[run.method] || run.method;
+  const opponents = run.evaluation.opponents;
+  const time = duration(run.seconds ?? run.checkpoints.at(-1)?.seconds);
+  let lede = `${esc(method)} run of ${run.steps.toLocaleString()} steps, ${esc(time)} of training.`;
+  let tiles = "";
+  if (last) {
+    const rate = last.overall.win_rate;
+    const against = Object.entries(last.opponents).sort((a, b) => a[1].win_rate.value - b[1].win_rate.value);
+    const [hardest, easiest] = [against[0], against.at(-1)];
+    lede += ` Its last checkpoint wins ${pct(rate.value, 0)} of its matches against the ${opponents.length} reference opponents together${rate.value > 0.5 ? ", more than it loses" : rate.value < 0.5 ? ", fewer than it loses" : ""}.`;
+    tiles = `<div class="tiles">
+      ${tile("Last checkpoint wins", pct(rate.value, 0), `${pct(rate.low, 0)} to ${pct(rate.high, 0)}, against all of them`)}
+      ${tile("Best checkpoint", pct(best.overall.win_rate.value, 0), `at ${esc(best.checkpoint)}`)}
+      ${tile("Hardest opponent", esc(hardest[0]), `wins ${pct(hardest[1].win_rate.value, 0)} against it`)}
+      ${tile("Easiest opponent", esc(easiest[0]), `wins ${pct(easiest[1].win_rate.value, 0)} against it`)}
+    </div>`;
+  } else {
+    lede += " No checkpoint has been evaluated yet.";
+  }
+  return `<section class="dcard run">
+      <div class="run-head">
+        <h2>${esc(run.name)}</h2>
+        ${statusHtml(run.status)}
+      </div>
+      <p class="lede">${lede}</p>
+    </section>
+    ${tiles}`;
+}
+
 function runHtml(run) {
   const facts = [
     ["Method", run.method],
@@ -434,19 +469,15 @@ function runHtml(run) {
   const picker = run.evaluations.length
     ? `<label class="picker">Evaluation of <select id="dash-checkpoint">${options}</select></label>`
     : `<p class="note">No checkpoint has been evaluated yet.</p>`;
-  return `<section class="dcard run">
-    <div class="run-head">
-      <h2>${esc(run.name)}</h2>
-      ${statusHtml(run.status)}
-    </div>
-    <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
-    <details>
-      <summary>Settings</summary>
-      <dl class="facts small">${settings}</dl>
-      <p class="note">Evaluated against ${esc(ev.opponents.join(", "))} on ${ev.deals} deals from seed ${ev.seed}${ev.best_of > 1 ? `, best of ${ev.best_of}` : ""}.</p>
-    </details>
-  </section>
+  return `${runSummaryHtml(run)}
   ${trainingHtml(run)}
+  <details class="check">
+    <summary><h2>How the run was set up</h2><span class="muted">method, seed, settings and evaluation</span></summary>
+    <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    <dl class="facts small">${settings}</dl>
+    <p class="note">Evaluated against ${esc(ev.opponents.join(", "))} on ${ev.deals} deals from seed ${ev.seed}${ev.best_of > 1 ? `, best of ${ev.best_of}` : ""}.</p>
+  </details>
+  <h3 class="group">One checkpoint in detail</h3>
   <div class="pickbar" id="dash-picker">${picker}</div>
   <div id="dash-evaluation"></div>`;
 }
@@ -484,7 +515,7 @@ function chartCard(title, note, chart, wide = false) {
 function trainingHtml(run) {
   const axis = Object.entries(AXES).map(([key, { label }]) =>
     `<button type="button" data-axis="${key}" aria-pressed="${dash.axis === key}">${label}</button>`).join("");
-  const sections = [compareHtml(run), curvesHtml(run), tuningHtml(run), statsHtml(run), selfPlayHtml(run), playOverTrainingHtml(run)];
+  const sections = [compareHtml(run), curvesHtml(run), tuningHtml(run), selfPlayHtml(run), playOverTrainingHtml(run), statsHtml(run), poolSectionHtml(run)];
   return `<div class="filters"><span class="muted">Draw against</span><div class="toggle" role="group">${axis}</div></div>
     ${sections.join("")}`;
 }
@@ -504,11 +535,12 @@ function curvesHtml(run) {
       dot: true,
       points: run.curves.map((c) => point(c, c.overall, measure)),
     },
+    // Each opponent keeps its colour whether or not the others are shown.
     ...opponents.map((name, i) => ({
       name,
       colour: category(i),
       points: run.curves.filter((c) => c.opponents[name]).map((c) => point(c, c.opponents[name], measure)),
-    })),
+    })).filter(() => dash.eachOpponent),
   ];
   const point = (curve, standing, measure) => measure === "win_rate"
     ? { x: xOf(curve), y: standing.win_rate.value, low: standing.win_rate.low, high: standing.win_rate.high, at: openable(curve.checkpoint) }
@@ -523,9 +555,16 @@ function curvesHtml(run) {
     x, y: { format: (v) => signed(v, 1), reference: 0 },
     click,
   });
-  return `<div class="dash-grid">
-    ${chartCard("Win rate", "The share of matches each checkpoint won in its evaluation, with the 95% interval against all the opponents together. Click a point to open that evaluation.", rate)}
-    ${chartCard("Stones per hand", "Won minus lost, against all the opponents and against each.", stones)}
+  const toggle = `<div class="filters"><span class="muted">Show</span><div class="toggle" role="group">
+      <button type="button" data-opponents="all" aria-pressed="${!dash.eachOpponent}">All opponents together</button>
+      <button type="button" data-opponents="each" aria-pressed="${dash.eachOpponent}">Each opponent too</button>
+    </div></div>`;
+  return `<h3 class="group">How strong it got</h3>
+    <p class="note">Each evaluated checkpoint against the reference opponents (${esc(opponents.join(", "))}). Above 50%, it wins more matches than it loses. Click a point to open that checkpoint below.</p>
+    ${toggle}
+    <div class="dash-grid">
+    ${chartCard("Win rate", "The share of matches won, with the 95% interval against all the opponents together.", rate)}
+    ${chartCard("Stones per hand", "Stones won minus stones lost, per hand.", stones)}
   </div>`;
 }
 
@@ -563,25 +602,65 @@ function tuningHtml(run) {
     <div class="dash-grid small">${params}</div>`;
 }
 
+// The statistics that tell most of how training went, by method, with what
+// each says.
+const KEY_STATS = {
+  "self-play": {
+    entropy: "How spread its choices are. It falls as the policy settles on its moves; a fall to near 0 early would mean it stopped exploring.",
+    "value loss": "How far its guesses of its chance of winning are from what happened. It should fall and level off.",
+    "explained variance": "How much of what happened its value guesses foresaw: 0 none of it, 1 all.",
+    "approximate kl": "How far each update moves the policy. Small and steady is healthy; spikes are unstable updates.",
+  },
+  cfr: {
+    exploitability: "How much a best response could win against the policy, in chance of winning. It falls towards 0 as the policy nears an equilibrium.",
+    "information sets": "How many situations the policy has a strategy for.",
+  },
+};
+
+// A moving average over about a fiftieth of the points, to show the trend of
+// a noisy statistic.
+function smoothed(points) {
+  const window = Math.max(1, Math.round(points.length / 50));
+  if (window === 1) return points;
+  let sum = 0;
+  return points.map((p, i) => {
+    sum += p.value;
+    if (i >= window) sum -= points[i - window].value;
+    return { ...p, value: sum / Math.min(i + 1, window) };
+  });
+}
+
 function statsHtml(run) {
   // Statistics already drawn with the trials are not drawn again.
   const names = Object.keys(run.stats).filter((name) => !(run.trials.length && ["best fitness", "mean fitness"].includes(name)));
   if (!names.length) return "";
   const x = AXES[dash.axis];
-  const charts = names.map((name) => chartCard(esc(name), "", lineChart({
-    series: [{ name, colour: category(0), points: run.stats[name].map((p) => ({ x: xOf(p), y: p.value })) }],
+  const about = KEY_STATS[run.method] || {};
+  const key = names.filter((name) => about[name]);
+  const rest = names.filter((name) => !about[name]);
+  const chart = (name, note) => chartCard(esc(name), note, lineChart({
+    series: [{ name, colour: category(0), points: smoothed(run.stats[name]).map((p) => ({ x: xOf(p), y: p.value })) }],
     x, y: { format: (v) => Number(v.toPrecision(3)).toString() },
     size: "small",
-  }))).join("");
-  return `<h3 class="group">Training statistics</h3><div class="dash-grid small">${charts}</div>`;
+  }));
+  const shown = key.length ? key : rest;
+  const hidden = key.length ? rest : [];
+  const keyHtml = `<h3 class="group">${key.length ? "Was training healthy?" : "Training statistics"}</h3>
+    <p class="note">${key.length ? "The statistics that tell most of how training went. " : ""}Noisy ones are drawn as a moving average, to show the trend.</p>
+    <div class="dash-grid small">${shown.map((name) => chart(name, about[name] || "")).join("")}</div>`;
+  const restHtml = hidden.length ? `<details class="check">
+      <summary><h2>Every other statistic</h2><span class="muted">${hidden.length} more, for looking into a problem</span></summary>
+      <div class="dash-grid small">${hidden.map((name) => chart(name, "")).join("")}</div>
+    </details>` : "";
+  return keyHtml + restHtml;
 }
 
 function selfPlayHtml(run) {
-  if (!run.ratings.length && !run.pools.length) return "";
+  if (!run.ratings.length) return "";
   const x = AXES[dash.axis];
-  const rating = run.ratings.length ? chartCard(
-    "Rating of each checkpoint",
-    "Fitted to every game the checkpoints played against each other, on the Elo scale averaging 1500, with the 95% interval.",
+  return `<div class="dash-grid">${chartCard(
+    "Did each checkpoint beat the ones before it?",
+    "Ratings fitted to the games the checkpoints played against each other, on the Elo scale averaging 1500, with the 95% interval. A line still rising means it was still improving on itself.",
     lineChart({
       series: [{
         name: "Rating", colour: category(0), band: true, dot: true,
@@ -590,9 +669,19 @@ function selfPlayHtml(run) {
       x, y: { format: (v) => v.toFixed(0) },
       click: (at) => guarded(() => selectCheckpoint(at)),
     }),
-  ) : "";
-  const pool = run.pools.length ? chartCard("Opponent pool", "Which agents and checkpoints the run trained against, from each change of the pool on.", poolHtml(run)) : "";
-  return `<div class="dash-grid">${rating}${pool}</div>`;
+  )}</div>`;
+}
+
+// The opponents it trained against, folded away: it is long and says little at
+// a glance.
+function poolSectionHtml(run) {
+  if (!run.pools.length) return "";
+  const members = new Set(run.pools.flatMap((p) => p.members));
+  return `<details class="check">
+    <summary><h2>Who it trained against</h2><span class="muted">${members.size} agents and checkpoints over ${run.pools.length} changes of the pool</span></summary>
+    <p class="note">Which agents and checkpoints were in the pool, and when.</p>
+    ${poolHtml(run)}
+  </details>`;
 }
 
 // The pool as a timeline: a row per member, a bar while it is in the pool.
@@ -1315,6 +1404,12 @@ function setupDashboard() {
     const open = event.target.closest("[data-open]");
     if (open) {
       guarded(() => openFile(open.dataset.open));
+      return;
+    }
+    const opponents = event.target.closest("[data-opponents]");
+    if (opponents) {
+      dash.eachOpponent = opponents.dataset.opponents === "each";
+      redraw();
       return;
     }
     const family = event.target.closest("[data-family]");
