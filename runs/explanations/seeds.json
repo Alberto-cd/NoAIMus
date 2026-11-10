@@ -1,0 +1,44 @@
+{
+  "decisions": 993,
+  "networks": 3,
+  "integrated gradients": {
+    "rank correlation": {
+      "mean": 0.43204069148695057,
+      "low": 0.164827825715278,
+      "high": 0.712713381241151,
+      "count": 1986
+    },
+    "share of the top 5 in common": {
+      "mean": 0.5782477341389729,
+      "low": 0.4,
+      "high": 0.8,
+      "count": 1986
+    },
+    "share of decisions where they choose alike": {
+      "mean": 0.8016112789526687,
+      "low": 0.0,
+      "high": 1.0,
+      "count": 1986
+    }
+  },
+  "shapley": {
+    "rank correlation": {
+      "mean": 0.45223681551051315,
+      "low": 0.17091202949269363,
+      "high": 0.7176141372585688,
+      "count": 1986
+    },
+    "share of the top 5 in common": {
+      "mean": 0.5920443101711984,
+      "low": 0.4,
+      "high": 0.8,
+      "count": 1986
+    },
+    "share of decisions where they choose alike": {
+      "mean": 0.8016112789526687,
+      "low": 0.0,
+      "high": 1.0,
+      "count": 1986
+    }
+  }
+}
