@@ -653,6 +653,19 @@ impl RawPolicy {
         let action = crate::cfr::decide(&self.policy, &game, &moves, mus_rounds, &mut rng);
         Ok(action.map(Action::code))
     }
+
+    /// The policy's chance of each choice open to the seat whose position this
+    /// is, as (code, probability); None where `act` would give None.
+    fn strategy(&self, position: &RawPosition) -> PyResult<Option<Vec<(u64, f64)>>> {
+        let (game, moves, mus_rounds) = position.position.table().map_err(PyValueError::new_err)?;
+        let found = crate::cfr::strategy(&self.policy, &game, &moves, mus_rounds);
+        Ok(found.map(|choices| {
+            choices
+                .into_iter()
+                .map(|(action, chance)| (action.code(), chance))
+                .collect()
+        }))
+    }
 }
 
 /// Play `games` games of uniformly random legal actions, for timing the engine.

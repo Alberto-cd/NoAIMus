@@ -1004,3 +1004,24 @@ pub fn decide(
     let p = policy.get(key, &open)?;
     Some(sample(&p, &open, rng).action())
 }
+
+/// The policy's chance of each choice open to the seat to act, given what it
+/// sees: None where `decide` would give None.
+pub fn strategy(
+    policy: &Policy,
+    game: &Game,
+    moves: &[Move],
+    mus_rounds: usize,
+) -> Option<Vec<(Action, f64)>> {
+    if game.phase == Phase::Discard {
+        return None;
+    }
+    let abstraction = policy.abstraction;
+    let open = choices(abstraction, game, moves, mus_rounds);
+    if open.len() == 1 {
+        return Some(vec![(open[0].action(), 1.0)]);
+    }
+    let key = key(abstraction, game, moves, mus_rounds);
+    let p = policy.get(key, &open)?;
+    Some(open.iter().map(|&a| (a.action(), p[a as usize])).collect())
+}

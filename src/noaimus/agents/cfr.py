@@ -4,11 +4,10 @@ See "Counterfactual regret minimisation" in docs/STRATEGIES.md.
 """
 
 import random
-from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
-from noaimus._core import RawPolicy, RawPosition
+from noaimus._core import RawPolicy
 from noaimus.agents.expert import ExpertAgent, ExpertParameters
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.core import decode, position
@@ -26,9 +25,6 @@ POLICIES = {
     "rnr": _DATA / "cfr-rnr.policy",
     "full": _DATA / "cfr-full.policy",
 }
-
-# How many draws of the policy estimate its odds in an explanation.
-ODDS_DRAWS = 400
 
 # The policy `cfr` plays.
 POLICY = POLICIES["v2"]
@@ -70,19 +66,6 @@ class CFRAgent(Agent):
         self.decided["fallback"] += 1
         return self._fallback.act(observation)
 
-    def _odds(self, seen: RawPosition) -> tuple[Option, ...]:
-        """How often the policy plays each action here, from `ODDS_DRAWS` draws
-        with keys of their own, which leave the agent's seed alone."""
-        counts: Counter[int] = Counter()
-        for draw in range(ODDS_DRAWS):
-            code = self.policy.act(seen, [draw, 0x0DD5])
-            if code is not None:
-                counts[code] += 1
-        return tuple(
-            Option(decode(code), {"probability": count / ODDS_DRAWS})
-            for code, count in counts.most_common()
-        )
-
     def explain(self, observation: Observation) -> Explanation:
         """The policy's odds at its information set, or the expert's reasons
         where it plays as the expert."""
@@ -96,13 +79,16 @@ class CFRAgent(Agent):
             action = decode(code)
             if action in observation.legal_actions:
                 self.decided["policy"] += 1
-                options = self._odds(seen)
+                odds = sorted(self.policy.strategy(seen) or [], key=lambda o: -o[1])
+                options = tuple(
+                    Option(decode(c), {"probability": p}) for c, p in odds if p > 0
+                )
                 chance = next(
                     (o.scores["probability"] for o in options if o.action == action),
                     0.0,
                 )
                 summary = (
-                    f"Plays {action_text(action)}, which its CFR policy plays about "
+                    f"Plays {action_text(action)}, which its CFR policy plays "
                     f"{chance:.0%} of the time where it stands: the policy mixes its "
                     f"choices so that no one can read its hand from them."
                 )

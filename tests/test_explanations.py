@@ -248,3 +248,5 @@ def test_a_cfr_policy_gives_how_often_it_plays_each_choice() -> None:
     total = sum(o.scores["probability"] for o in explained.options)
     assert total == pytest.approx(1)
     assert explained.action in {o.action for o in explained.options}
+    chances = [o.scores["probability"] for o in explained.options]
+    assert chances == sorted(chances, reverse=True)
