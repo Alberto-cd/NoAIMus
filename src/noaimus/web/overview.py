@@ -64,6 +64,8 @@ def overview_view(tournaments: Mapping[str, Tournament]) -> dict[str, Any]:
     won: dict[str, int] = dict.fromkeys(rated, 0)
     opponents: dict[str, set[str]] = {team: set() for team in rated}
     found_in: dict[str, list[str]] = {team: [] for team in rated}
+    # Against each opponent: matches, matches won, stones won minus lost, hands.
+    against: dict[str, dict[str, list[int]]] = {team: {} for team in rated}
     for name, tournament in renamed.items():
         for team in tournament.teams:
             found_in[team].append(name)
@@ -73,6 +75,13 @@ def overview_view(tournaments: Mapping[str, Tournament]) -> dict[str, Any]:
                 opponents[team].add(other)
                 matches[team] += len(pairing.matches)
                 won[team] += sum(m.winner == side for m in pairing.matches)
+                record = against[team].setdefault(other, [0, 0, 0, 0])
+                record[0] += len(pairing.matches)
+                record[1] += sum(m.winner == side for m in pairing.matches)
+                for match in pairing.matches:
+                    for game in match.games:
+                        record[2] += game.scores[side] - game.scores[1 - side]
+                        record[3] += game.hands
     agents = sorted(rated, key=lambda team: -rated[team].value)
     return {
         "kind": "overview",
@@ -88,6 +97,18 @@ def overview_view(tournaments: Mapping[str, Tournament]) -> dict[str, Any]:
                 "win_rate": won[team] / matches[team] if matches[team] else None,
                 "opponents": len(opponents[team]),
                 "tournaments": found_in[team],
+                "against": sorted(
+                    (
+                        {
+                            "name": other,
+                            "matches": m,
+                            "win_rate": w / m,
+                            "stones": stones / hands if hands else 0.0,
+                        }
+                        for other, (m, w, stones, hands) in against[team].items()
+                    ),
+                    key=lambda record: -rated[record["name"]].value,
+                ),
             }
             for team in agents
         ],

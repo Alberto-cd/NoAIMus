@@ -396,3 +396,12 @@ def test_the_explanations_page_gives_a_verdict_for_each_check() -> None:
     noisy = json.loads(json.dumps(checks["faithfulness"]))
     noisy["shapley"]["rank correlation with all randomised"]["mean"] = 0.9
     assert explanations_view({"faithfulness": noisy})["verdicts"][0]["status"] == "fail"
+
+
+def test_an_agent_has_its_results_against_each_opponent(runs: Path) -> None:
+    view = Library(runs).overview()
+    agent = next(a for a in view["agents"] if a["name"] == "hand-strength")
+    assert {r["name"] for r in agent["against"]} == {"passive", "random-low"}
+    assert sum(r["matches"] for r in agent["against"]) == agent["matches"]
+    for record in agent["against"]:
+        assert 0 <= record["win_rate"] <= 1

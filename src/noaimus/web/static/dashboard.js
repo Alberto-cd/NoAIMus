@@ -10,6 +10,7 @@ const dash = {
   overview: null, // every agent ranked together, once loaded
   explanations: null, // every check of the explanations, once loaded
   family: "all", // the kind of agent the overview shows, or "all"
+  agent: null, // the agent whose page the overview shows, if any
   eachOpponent: false, // whether a run's curves show each opponent, or all together
   opened: new Set(), // the checks whose numbers are shown
   files: [],
@@ -1138,7 +1139,7 @@ function leaderboardHtml(o) {
     const few = a.opponents <= 3;
     return `<tr>
       <td class="rank">${rank}</td>
-      <th scope="row" class="team">${esc(a.name)}</th>
+      <th scope="row" class="team"><button type="button" class="link" data-agent="${esc(a.name)}">${esc(a.name)}</button></th>
       <td><span class="chip">${esc(a.family)}</span></td>
       <td class="num">${rating(a.rating.value)}</td>
       <td class="chart">${strip(a.rating, domain, rating, `${a.name}, rating`, 1500)}</td>
@@ -1150,7 +1151,7 @@ function leaderboardHtml(o) {
   const alias = Object.entries(o.aliases || {}).map(([from, to]) => `<code>${esc(from)}</code> is counted as <code>${esc(to)}</code>, the same policy`).join("; ");
   return `<section class="dcard">
     <h2>Every agent, ranked</h2>
-    <p class="note">One rating per agent, fitted to every match of every saved tournament at once, on the Elo scale with 1500 the average: 100 points more wins about 64% of matches between them. The line is the 95% interval. An agent that met few opponents (⚠) may be ranked well off, since its rating rests on few comparisons.${alias ? ` ${alias}.` : ""}</p>
+    <p class="note">Choose an agent to see how it does against each of the others. One rating per agent, fitted to every match of every saved tournament at once, on the Elo scale with 1500 the average: 100 points more wins about 64% of matches between them. The line is the 95% interval. An agent that met few opponents (⚠) may be ranked well off, since its rating rests on few comparisons.${alias ? ` ${alias}.` : ""}</p>
     <div class="filters"><span class="muted">Show</span><div class="toggle" role="group">${filter}</div></div>
     <div class="scroll"><table class="ranking">
       <thead><tr>
@@ -1162,6 +1163,75 @@ function leaderboardHtml(o) {
       <tbody>${rows}</tbody>
     </table></div>
   </section>`;
+}
+
+// One agent
+
+// What each kind of agent is, in a sentence.
+const FAMILY_ABOUT = {
+  Neural: "A neural network trained by PPO self-play. It sees the 195 features of the encoding and gives a probability to each action.",
+  CFR: "A policy found by counterfactual regret minimisation on an abstraction of one hand. Where its policy has nothing to say, it plays as the expert.",
+  Search: "Searches each decision over sampled ways the hidden cards may lie, by determinised Monte Carlo or ISMCTS, playing the rest out with the policy its name gives.",
+  Heuristic: "Plays by hand-written rules on the strength of its hand.",
+  "Tuning candidate": "A set of the expert's parameters found by one of the tuning runs.",
+  Baseline: "A simple reference player, to measure the others against.",
+  Other: "",
+};
+
+// The run logs an agent was trained in, where their names do not say it.
+const AGENT_RUNS = { "ppo-v1": ["ppo.jsonl"], "cfr": ["cfr2.jsonl"] };
+
+function runsOf(name) {
+  const named = AGENT_RUNS[name] || [];
+  return dash.files.filter((f) => f.kind === "run"
+    && (named.includes(f.name) || f.name === `${name}.jsonl` || f.name.startsWith(`${name}-seed`)));
+}
+
+function agentHtml(o, name) {
+  if (!o) return loadingHtml("Ranking every agent across the saved tournaments…");
+  const agent = o.agents.find((a) => a.name === name);
+  if (!agent) return `<p class="welcome">There is no agent called ${esc(name)} in the saved tournaments.</p>`;
+  const rank = o.agents.indexOf(agent) + 1;
+  const ratingOf = Object.fromEntries(o.agents.map((a) => [a.name, a.rating.value]));
+  const beaten = agent.against.filter((r) => r.win_rate > 0.5).length;
+  const runs = runsOf(name);
+  const links = [
+    ...runs.map((f) => `<button type="button" class="link" data-open="${esc(f.name)}">Training run ${esc(f.name.replace(/\.jsonl$/, ""))}</button>`),
+    ...agent.tournaments.map((t) => `<button type="button" class="link" data-open="${esc(t)}">Tournament ${esc(t.replace(/\.json$/, ""))}</button>`),
+    ...(name === "ppo-v2" ? [`<a href="#dashboard/explanations" data-section-link="explanations">Checks of its explanations</a>`] : []),
+  ];
+  const rows = agent.against.map((r) => `<tr>
+      <th scope="row" class="team"><button type="button" class="link" data-agent="${esc(r.name)}">${esc(r.name)}</button></th>
+      <td class="num muted">${ratingOf[r.name].toFixed(0)}</td>
+      <td class="num">${pct(r.win_rate, 0)}</td>
+      <td class="chart">${strip({ value: r.win_rate, low: r.win_rate, high: r.win_rate }, [0, 1], (v) => pct(v, 0), `${name} against ${r.name}`, 0.5)}</td>
+      <td class="num">${signed(r.stones)}</td>
+      <td class="num muted">${r.matches.toLocaleString()}</td>
+    </tr>`).join("");
+  return `<p><button type="button" class="link" data-agent="">← Every agent</button></p>
+    <section class="dcard run">
+      <div class="run-head"><h2>${esc(name)}</h2><span class="chip">${esc(agent.family)}</span></div>
+      <p class="lede">${esc(FAMILY_ABOUT[agent.family] || "")}</p>
+    </section>
+    <div class="tiles">
+      ${tile("Rank", `${rank} of ${o.agents.length}`, `rated ${agent.rating.value.toFixed(0)} (${agent.rating.low.toFixed(0)} to ${agent.rating.high.toFixed(0)})`)}
+      ${tile("Matches won", agent.win_rate === null ? "–" : pct(agent.win_rate, 0), `of ${agent.matches.toLocaleString()}, against whoever it met`)}
+      ${tile("Opponents beaten", `${beaten} of ${agent.against.length}`, "winning more than half the matches")}
+      ${tile("Played in", `${agent.tournaments.length} tournament${agent.tournaments.length === 1 ? "" : "s"}`, agent.opponents <= 3 ? "few opponents: its rating is rough" : "")}
+    </div>
+    <section class="dcard">
+      <h2>Against each opponent</h2>
+      <p class="note">Every match it played against each agent, in all the saved tournaments together, the strongest opponent first. Above 50% it beat that opponent more often than not. Choose an opponent to see its own page.</p>
+      <div class="scroll"><table class="ranking">
+        <thead><tr>
+          <th class="team">Opponent</th><th class="num">Its rating</th>
+          <th class="num">Won</th><th class="chart">${stripAxis([0, 1], (v) => pct(v, 0))}</th>
+          <th class="num">Stones/hand</th><th class="num">Matches</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </section>
+    ${links.length ? `<section class="dcard"><h2>More about it</h2><ul class="links">${links.map((l) => `<li>${l}</li>`).join("")}</ul></section>` : ""}`;
 }
 
 // Explanations
@@ -1233,7 +1303,9 @@ function renderDashboard() {
   hideTip();
   CHARTS.clear();
   const root = $("#dashboard");
-  if (dash.section === "overview") {
+  if (dash.section === "overview" && dash.agent) {
+    root.innerHTML = agentHtml(dash.overview, dash.agent);
+  } else if (dash.section === "overview") {
     root.innerHTML = overviewHtml(dash.overview, dash.explanations);
   } else if (dash.section === "explanations") {
     root.innerHTML = explanationsHtml(dash.explanations);
@@ -1302,6 +1374,7 @@ function closeFile() {
 
 async function openSection(section) {
   closeFile();
+  dash.agent = null;
   dash.section = section;
   history.replaceState(null, "", address());
   fillFiles();
@@ -1312,6 +1385,7 @@ async function openSection(section) {
 // The address names the section, or the file shown and the runs compared with
 // it, so the view can be bookmarked.
 function address() {
+  if (dash.section === "overview" && dash.agent) return `#dashboard/agent/${encodeURIComponent(dash.agent)}`;
   if (!dash.file) return dash.section === "overview" ? "#dashboard" : `#dashboard/${dash.section}`;
   const compared = [...dash.compared.keys()].map(encodeURIComponent).join(",");
   return `#dashboard/${encodeURIComponent(dash.file)}${compared ? `?compare=${compared}` : ""}`;
@@ -1412,6 +1486,14 @@ function setupDashboard() {
       redraw();
       return;
     }
+    const agent = event.target.closest("[data-agent]");
+    if (agent) {
+      dash.agent = agent.dataset.agent || null;
+      history.replaceState(null, "", address());
+      renderDashboard();
+      window.scrollTo(0, 0);
+      return;
+    }
     const family = event.target.closest("[data-family]");
     if (family) {
       dash.family = family.dataset.family;
@@ -1468,6 +1550,13 @@ function setupDashboard() {
 // An address of the form #dashboard/<file>?compare=<run>,<run> opens the
 // dashboard on that file, compared with those runs.
 async function openFromAddress() {
+  const agent = location.hash.match(/^#dashboard\/agent\/(.+)$/);
+  if (agent) {
+    $('.tabs button[data-mode="dashboard"]').click();
+    dash.section = "overview";
+    dash.agent = decodeURIComponent(agent[1]);
+    return;
+  }
   const match = location.hash.match(/^#dashboard(?:\/([^?]*))?(?:\?compare=(.*))?$/);
   if (!match) return;
   $('.tabs button[data-mode="dashboard"]').click();
