@@ -390,7 +390,7 @@ A network also says what it would do with one card of its hand swapped for a car
 
 ### Checking the explanations
 
-An attribution can look plausible and still say little about the network. `python -m noaimus.runner.checks faithfulness|robustness|seeds` tests those of `ppo-v2` on the decisions it makes in 20 games against `tuned-expert`, 993 decisions in all, each explained for the action it likes most, and keeps what it found in `runs/explanations/`. Attributions are compared over the features that differ from the typical observation, the only ones they can credit, by their rank correlation.
+An attribution can look plausible and still say little about the network. `python -m noaimus.runner.checks faithfulness|robustness|seeds` tests those of `ppo-v2` on the decisions it makes in 20 games against `tuned-expert`, 993 decisions in all, each explained for the action it likes most, and keeps what it found in `runs/explanations/`, which the dashboard draws. Attributions are compared over the features that differ from the typical observation, the only ones they can credit, by their rank correlation.
 
 **Faithfulness: the explanations follow the network.**
 

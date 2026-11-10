@@ -701,6 +701,15 @@ body:not([data-mode="dashboard"]) #dashboard { display: none; }
 /* Diverging bars of the lances */
 .lance-table td { padding: 2px 6px; }
 .dbar { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Meters: a share from 0 to 1, as in the probes. */
+.meter { display: inline-flex; align-items: center; gap: 6px; }
+.meter svg { width: 60px; height: 14px; }
+.meter .track { fill: var(--viz-grid); }
+.meter .fill { fill: var(--viz-series); }
+.meter .num { min-width: 2.6em; font-size: 12px; }
+.probes td.num, .probes thead th.num { text-align: left; }
+.dcard .scroll + .scroll { margin-top: 12px; }
 .dbar svg { width: 64px; height: 22px; }
 .dbar .base { stroke: var(--viz-axis); stroke-width: 1; }
 .dbar .num { min-width: 3em; font-size: 12px; }

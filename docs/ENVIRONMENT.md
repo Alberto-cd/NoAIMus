@@ -155,7 +155,7 @@ uv run noaimus serve                  # all of the above in the browser
 | Play | The person plays seat 0 against agents, seeing only their own hand. The game stops at each showdown and on every one of the person's turns. |
 | Watch | Two agents play each other with every hand face up. The game can be played automatically at a chosen speed, or stepped through a move or a hand at a time, in either direction. |
 | Replay | A saved game record is shown the same way as a watched game. |
-| Dashboard | Run logs and saved tournaments, as charts and tables. See below. |
+| Dashboard | Run logs, saved tournaments and the checks of the explanations, as charts and tables. See below. |
 
 The server keeps the game; the page only draws it. A game is sent to the page as frames, each a snapshot of the table: one for each deal, one after each action, and one for each showdown, which shows the hands as they were scored. A watched or replayed game is sent whole. A game being played is sent as it goes, and the person's actions are checked against the legal actions on the server. In play mode, a frame holds no hand but the person's own until the table is shown them at a showdown. Any game played or watched can be downloaded as a game record.
 
@@ -187,6 +187,8 @@ A run log shows the run's settings and progress, how it improved, and the evalua
 | How it plays over training | How often it cuts the mus, accepts and bluffs, and how often it bets, raises and goes órdago in each lance | Every run that evaluates its checkpoints |
 
 Every chart has its values in a table under it. Clicking a point of a chart opens the evaluation of its checkpoint.
+
+The results of the [checks of the explanations](STRATEGIES.md#checking-the-explanations) in `runs/explanations/` are listed as checks. Faithfulness, robustness and the comparison across networks trained with other seeds show each measure as a dot at its mean over the decisions, on a line from the 10th to the 90th percentile; the probes show how well each concept is read from the inputs and from each hidden layer, of the trained network and of one with its weights drawn at random.
 
 - **Following a run.** While a run's log has no `end` record, the page checks it every few seconds and draws it again when it has changed, keeping the place on the page, the tables left open and the checkpoint chosen. Unless one was chosen, the latest evaluation is shown. A run that dies without logging how it ended looks the same as one still going, so the page says when the log last changed.
 - **Comparing runs.** Other runs, or the same run with other seeds, can be drawn on the same charts as the one shown: their win rate and stones per hand against all the reference opponents or against one of them, and the training statistics they all log. A run keeps its colour while others are added or removed. Curves are only comparable between runs evaluated with the same settings and rules, and the page warns when they were not.

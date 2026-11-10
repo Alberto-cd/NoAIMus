@@ -18,6 +18,8 @@ Everything is JSON over a handful of routes, all answered by `App.handle`:
                           a game of that evaluation, played again to be replayed
     GET  /api/tournament?file=<name>
                           a saved tournament
+    GET  /api/check?file=<name>
+                          the results of a check of the explanations
     POST /api/tournament  the same, for a tournament sent by the page
     POST /api/watch       play a game between agents and return all of it
     POST /api/replay      tell a saved game record
@@ -27,8 +29,8 @@ Everything is JSON over a handful of routes, all answered by `App.handle`:
                           game record after some of its moves, or of a game
                           being played when it is the person's turn
 
-Run logs and tournaments are found in the directory the app is given, and in
-the directories below it; see `dashboard.py`.
+Run logs, tournaments and the checks of the explanations are found in the
+directory the app is given, and in the directories below it; see `dashboard.py`.
 
 A watched or replayed game is sent whole, as frames (see `table.py`), so the page
 can step through it in either direction. A game being played is sent as it goes:
@@ -85,6 +87,7 @@ _DASHBOARD = {
     "/api/run/evaluation",
     "/api/run/game",
     "/api/tournament",
+    "/api/check",
 }
 
 type Response = tuple[int, str, bytes]
@@ -244,6 +247,8 @@ class App:
             return evaluation_view(library.run(name), _query(query, "checkpoint"))
         if path == "/api/tournament":
             return tournament_view(library.tournament(name))
+        if path == "/api/check":
+            return library.check(name)
         raise NotFoundError(path)
 
     def _post(self, path: str, data: dict[str, Any]) -> dict[str, Any]:
