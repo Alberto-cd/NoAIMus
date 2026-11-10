@@ -53,13 +53,44 @@ def _renamed(tournament: Tournament) -> Tournament:
     )
 
 
+def _distinct(tournaments: Mapping[str, Tournament]) -> dict[str, Tournament]:
+    """The tournaments with every pairing played more than once kept once.
+
+    Two tournaments from the same seed on as many deals play the same deals, so
+    a pairing of the same teams in both is the same games, saved twice, as
+    when a tournament is merged from pairings of others.
+    """
+    seen: set[tuple[Any, ...]] = set()
+    kept: dict[str, Tournament] = {}
+    for name, tournament in tournaments.items():
+        pairings = []
+        for pairing in tournament.pairings:
+            key = (
+                tournament.seed,
+                tournament.deals,
+                tournament.best_of,
+                tournament.config,
+                frozenset(pairing.teams),
+            )
+            if key not in seen:
+                seen.add(key)
+                pairings.append(pairing)
+        if pairings:
+            playing = tuple(
+                t for t in tournament.teams if any(t in p.teams for p in pairings)
+            )
+            kept[name] = replace(tournament, teams=playing, pairings=tuple(pairings))
+    return kept
+
+
 def overview_view(tournaments: Mapping[str, Tournament]) -> dict[str, Any]:
     """Every agent of the saved tournaments, by `name`, ranked by one set of
     ratings fitted to all their matches together."""
     if not tournaments:
         return {"kind": "overview", "tournaments": 0, "agents": []}
     renamed = {name: _renamed(t) for name, t in tournaments.items()}
-    rated = pooled_ratings(list(renamed.values()))
+    distinct = _distinct(renamed)
+    rated = pooled_ratings(list(distinct.values()))
     matches: dict[str, int] = dict.fromkeys(rated, 0)
     won: dict[str, int] = dict.fromkeys(rated, 0)
     opponents: dict[str, set[str]] = {team: set() for team in rated}
@@ -68,7 +99,9 @@ def overview_view(tournaments: Mapping[str, Tournament]) -> dict[str, Any]:
     against: dict[str, dict[str, list[int]]] = {team: {} for team in rated}
     for name, tournament in renamed.items():
         for team in tournament.teams:
-            found_in[team].append(name)
+            if team in found_in:
+                found_in[team].append(name)
+    for tournament in distinct.values():
         for pairing in tournament.pairings:
             for side in (0, 1):
                 team, other = pairing.teams[side], pairing.teams[1 - side]
@@ -86,7 +119,7 @@ def overview_view(tournaments: Mapping[str, Tournament]) -> dict[str, Any]:
     return {
         "kind": "overview",
         "tournaments": len(tournaments),
-        "matches": sum(len(p.matches) for t in renamed.values() for p in t.pairings),
+        "matches": sum(len(p.matches) for t in distinct.values() for p in t.pairings),
         "aliases": dict(ALIASES),
         "agents": [
             {

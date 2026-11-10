@@ -27,6 +27,8 @@ runs/**
 !runs/**/
 !runs/**/*.jsonl
 !runs/**/*.json
+# The pairings of a tournament being played, merged into one file when done.
+runs/.everyone/
 
 # Rust
 core/target/

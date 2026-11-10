@@ -1,0 +1,181 @@
+"""Everyone against everyone: one round-robin of many agents, built from the
+pairings already played on the same deals and the ones still missing.
+
+The deals of a tournament follow from its seed and how many there are, so every
+saved tournament played from seed 7001 on 200 deals played the same ones, and
+its pairings can be put in one tournament with any others played on them.
+
+`python -m noaimus.runner.everyone` plays the pairings of `EVERYONE` that no
+saved tournament has, in `--workers` processes, and merges them all into
+`runs/everyone.json`. Each pairing is saved to `runs/.everyone/` as it ends, so
+a stopped run picks up where it left off. Progress goes to
+`runs/everyone-status.txt`.
+"""
+
+import argparse
+import json
+import time
+from collections.abc import Iterable
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from itertools import combinations
+from pathlib import Path
+
+from noaimus.engine import GameConfig
+from noaimus.runner.results import decode_tournament, save_tournament
+from noaimus.runner.tournament import (
+    Pairing,
+    Team,
+    Tournament,
+    deal_seeds,
+    play_pairing,
+)
+
+SEED = 7001
+DEALS = 200
+RUNS = Path("runs")
+PARTS = RUNS / ".everyone"
+RESULT = RUNS / "everyone.json"
+STATUS = RUNS / "everyone-status.txt"
+
+# Every agent but the variants of the search agents.
+EVERYONE = (
+    "random",
+    "random-low",
+    "passive",
+    "hand-strength",
+    "expert",
+    "tuned-expert",
+    "cfr",
+    "cfr-rnr",
+    "cfr-full",
+    "ppo-v1",
+    "ppo-v2",
+    "determinised",
+    "determinised-game",
+    "determinised-chance",
+    "determinised-cfr",
+    "ismcts",
+    "ismcts-game",
+    "ismcts-chance",
+    "ismcts-cfr",
+)
+
+# Names under which the same agent was saved: `cfr` plays the policy `cfr-v2`.
+ALIASES = {"cfr-v2": "cfr"}
+
+# The agents that search, which take far longer a game than the others.
+SEARCHERS = ("determinised", "ismcts")
+
+
+def _name(team: str) -> str:
+    return ALIASES.get(team, team)
+
+
+def found(paths: Iterable[Path]) -> dict[frozenset[str], Pairing]:
+    """The pairings of the tournaments at `paths` played from `SEED` on
+    `DEALS` single-game deals of the usual rules, by their two teams."""
+    pairings: dict[frozenset[str], Pairing] = {}
+    for path in paths:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or "pairings" not in data:
+                continue
+            tournament = decode_tournament(data)
+        except (OSError, UnicodeDecodeError, KeyError, TypeError, ValueError):
+            continue
+        same = (
+            tournament.seed == SEED
+            and tournament.deals == DEALS
+            and tournament.best_of == 1
+            and tournament.config == GameConfig()
+        )
+        if not same:
+            continue
+        for pairing in tournament.pairings:
+            teams = (_name(pairing.teams[0]), _name(pairing.teams[1]))
+            pairings.setdefault(frozenset(teams), Pairing(teams, pairing.matches))
+    return pairings
+
+
+def _cost(pair: tuple[str, str]) -> int:
+    return sum(name.startswith(SEARCHERS) for name in pair)
+
+
+def _play(pair: tuple[str, str]) -> tuple[str, str]:
+    """Play one pairing and save it to `PARTS`."""
+    import torch
+
+    from noaimus.agents import AGENTS
+
+    # Each process plays one game at a time; more threads would only contend.
+    torch.set_num_threads(1)
+    first, second = pair
+    pairing = play_pairing(
+        Team(first, AGENTS[first]),
+        Team(second, AGENTS[second]),
+        seeds=deal_seeds(DEALS, SEED),
+    )
+    part = Tournament(GameConfig(), SEED, DEALS, 1, pair, (pairing,))
+    save_tournament(part, PARTS / f"{first}--{second}.json")
+    return pair
+
+
+def merged(
+    agents: tuple[str, ...], pairings: dict[frozenset[str], Pairing]
+) -> Tournament:
+    """One tournament of `agents` from those of their pairings there are: with
+    some missing, a round-robin with gaps, which the ratings still fit."""
+    chosen = tuple(
+        pairings[frozenset(pair)]
+        for pair in combinations(agents, 2)
+        if frozenset(pair) in pairings
+    )
+    playing = tuple(a for a in agents if any(a in p.teams for p in chosen))
+    return Tournament(GameConfig(), SEED, DEALS, 1, playing, chosen)
+
+
+def _log(message: str) -> None:
+    with STATUS.open("a", encoding="utf-8") as file:
+        file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {message}\n")
+
+
+def _merge(agents: tuple[str, ...]) -> None:
+    saved = [p for p in RUNS.rglob("*.json") if p != RESULT]
+    tournament = merged(agents, found(saved))
+    save_tournament(tournament, RESULT)
+    total = len(agents) * (len(agents) - 1) // 2
+    _log(f"saved {RESULT}: {len(tournament.pairings)} of {total} pairings")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--workers", type=int, default=5)
+    parser.add_argument(
+        "--merge",
+        action="store_true",
+        help="only merge the pairings played so far into the tournament",
+    )
+    args = parser.parse_args(argv)
+    if args.merge:
+        _merge(EVERYONE)
+        return
+    PARTS.mkdir(parents=True, exist_ok=True)
+    # The pairings saved in PARTS are found with the rest, so a run picks up
+    # where one stopped.
+    have = found(p for p in RUNS.rglob("*.json") if p != RESULT)
+    missing = [
+        pair for pair in combinations(EVERYONE, 2) if frozenset(pair) not in have
+    ]
+    # The longest first, so the last ones to finish are short.
+    missing.sort(key=_cost, reverse=True)
+    _log(f"{len(have)} pairings found, {len(missing)} to play")
+    with ProcessPoolExecutor(args.workers) as pool:
+        futures = [pool.submit(_play, pair) for pair in missing]
+        for done, future in enumerate(as_completed(futures), 1):
+            first, second = future.result()
+            _log(f"{done}/{len(missing)}  {first} against {second}")
+    _merge(EVERYONE)
+
+
+if __name__ == "__main__":
+    main()
