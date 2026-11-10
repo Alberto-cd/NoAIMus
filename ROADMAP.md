@@ -114,7 +114,7 @@ Shows why an agent makes each decision, so a human can learn to play mus from it
 - [x] Neural agents: probes for concepts in the hidden layers, such as hand strength or the partner's likely hand
 - [x] Faithfulness checks: explanations change when the weights are randomised, and removing the top-attributed features changes the decision
 - [x] Robustness checks: explanations stay the same under changes that should not matter, such as changing card suits or swapping cards that are equivalent in 8 reyes (3 for a king, 2 for an ace)
-- [ ] Robustness checks: explanations agree across random seeds of the explanation method and across neural agents trained with different seeds
+- [x] Robustness checks: explanations agree across random seeds of the explanation method and across neural agents trained with different seeds (closely across seeds of the method; only in part across networks, as found in docs/STRATEGIES.md)
 - [x] Explanation mode in the browser app: choose an agent and see its suggested move and explanation at every decision, while playing or replaying a game
 
 **Done when:** for any agent the player chooses, the browser app explains each of its decisions, and the explanations for neural agents pass the faithfulness and robustness checks.
