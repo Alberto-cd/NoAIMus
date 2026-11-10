@@ -6,13 +6,17 @@
 // and guarded with app.js.
 
 const dash = {
+  section: "overview", // the section shown: see SECTIONS
+  overview: null, // every agent ranked together, once loaded
+  explanations: null, // every check of the explanations, once loaded
+  family: "all", // the kind of agent the overview shows, or "all"
+  opened: new Set(), // the checks whose numbers are shown
   files: [],
   root: null,
   file: null, // the name of the file shown, or null for one opened from disk
   run: null, // the run shown, if the file is a run log
   checkpoint: null, // the checkpoint whose evaluation is shown
   tournament: null, // the tournament shown: a saved one, or an evaluation
-  check: null, // the check of the explanations shown, if the file is one
   axis: "step", // what the training charts are drawn against: "step" or "seconds"
   pinned: false, // whether the person chose the checkpoint, or it follows the latest
   compared: new Map(), // the other runs drawn with this one: name -> {run, slot}
@@ -872,17 +876,13 @@ function meter(value, label) {
   </span>`;
 }
 
-function checkHtml(view) {
-  const r = view.results;
+// The charts of one check, with a line on how to read them.
+function checkBodyHtml(view) {
   const draw = { faithfulness: faithfulnessHtml, robustness: robustnessHtml, seeds: seedsHtml, probes: probesHtml };
   const reading = view.check === "probes" ? ""
-    : " The dot is the mean over the decisions, the line runs from the 10th to the 90th percentile.";
-  return `
-    <section class="dcard run">
-      <h2>${esc(CHECK_TITLES[view.check])}</h2>
-      <p class="lede">${r.decisions.toLocaleString()} decisions of the network, from <code>${esc(view.name)}</code>.${reading} See “${CHECK_DOCS[view.check]}” in docs/STRATEGIES.md.</p>
-    </section>
-    ${draw[view.check](r)}`;
+    : "The dot is the mean over the decisions, the line runs from the 10th to the 90th percentile. ";
+  return `<p class="note">${reading}From <code>${esc(view.name)}</code>; see “${CHECK_DOCS[view.check]}” in docs/STRATEGIES.md.</p>
+    ${draw[view.check](view.results)}`;
 }
 
 // A card for each attribution method that has results.
@@ -979,38 +979,200 @@ function probesHtml(r) {
     </table></div>`, true);
 }
 
+// The sections of the dashboard
+
+// Each section, the kind of file it opens if any, and what its picker is called.
+const SECTIONS = {
+  overview: { label: "Overview" },
+  runs: { label: "Training runs", kind: "run", pick: "Run" },
+  tournaments: { label: "Tournaments", kind: "tournament", pick: "Tournament" },
+  explanations: { label: "Explanations" },
+};
+
+const FAMILIES = ["Neural", "CFR", "Search", "Heuristic", "Tuning candidate", "Baseline", "Other"];
+
+const VERDICTS = {
+  pass: ["good", "✓", "Passes"],
+  partly: ["warning", "~", "Partly"],
+  fail: ["critical", "✗", "Fails"],
+  info: ["info", "i", "Finding"],
+};
+
+function tile(label, value, detail = "") {
+  return `<div class="tile">
+    <div class="tile-label">${esc(label)}</div>
+    <div class="tile-value">${value}</div>
+    ${detail ? `<div class="tile-detail">${detail}</div>` : ""}
+  </div>`;
+}
+
+function verdictPill(status) {
+  const [kind, icon, label] = VERDICTS[status] || VERDICTS.info;
+  return `<span class="verdict ${kind}"><span aria-hidden="true">${icon}</span> ${label}</span>`;
+}
+
+function loadingHtml(text) {
+  return `<p class="welcome">${esc(text)}</p>`;
+}
+
+// Overview
+
+function overviewHtml(o, explanations) {
+  if (!o) return loadingHtml("Ranking every agent across the saved tournaments… the first time takes a few seconds.");
+  if (!o.agents.length) {
+    return `<p class="welcome">There are no saved tournaments yet. Save one with <code>noaimus tournament --save</code> in the runs directory.</p>`;
+  }
+  const best = o.agents[0];
+  const counts = {};
+  for (const v of explanations?.verdicts || []) counts[v.status] = (counts[v.status] || 0) + 1;
+  const checks = explanations && explanations.verdicts.length
+    ? `${counts.pass || 0} of ${explanations.verdicts.filter((v) => v.status !== "info").length} pass`
+    : "none yet";
+  const tiles = `<div class="tiles">
+    ${tile("Strongest agent", esc(best.name), `rated ${best.rating.value.toFixed(0)}, ${esc(best.family.toLowerCase())}`)}
+    ${tile("Agents ranked", o.agents.length, `in ${o.tournaments} tournaments`)}
+    ${tile("Matches played", o.matches.toLocaleString(), "all counted in the ratings")}
+    ${tile("Explanation checks", checks, `<a href="#dashboard/explanations" data-section-link="explanations">See them</a>`)}
+  </div>`;
+  return `${tiles}${leaderboardHtml(o)}`;
+}
+
+function leaderboardHtml(o) {
+  const shown = dash.family === "all" ? o.agents : o.agents.filter((a) => a.family === dash.family);
+  const domain = stripDomain(o.agents.map((a) => a.rating));
+  const rating = (v) => v.toFixed(0);
+  const families = FAMILIES.filter((f) => o.agents.some((a) => a.family === f));
+  const filter = ["all", ...families].map((f) =>
+    `<button type="button" data-family="${esc(f)}" aria-pressed="${dash.family === f}">${f === "all" ? "All" : esc(f)}</button>`).join("");
+  const rows = shown.map((a) => {
+    const rank = o.agents.indexOf(a) + 1;
+    const few = a.opponents <= 3;
+    return `<tr>
+      <td class="rank">${rank}</td>
+      <th scope="row" class="team">${esc(a.name)}</th>
+      <td><span class="chip">${esc(a.family)}</span></td>
+      <td class="num">${rating(a.rating.value)}</td>
+      <td class="chart">${strip(a.rating, domain, rating, `${a.name}, rating`, 1500)}</td>
+      <td class="num">${a.win_rate === null ? "–" : pct(a.win_rate, 0)}</td>
+      <td class="num${few ? " few" : ""}" ${few ? `title="Met only ${a.opponents} opponents, so its rating rests on few comparisons"` : ""}>${a.opponents}${few ? " ⚠" : ""}</td>
+      <td class="num muted">${a.matches.toLocaleString()}</td>
+    </tr>`;
+  }).join("");
+  const alias = Object.entries(o.aliases || {}).map(([from, to]) => `<code>${esc(from)}</code> is counted as <code>${esc(to)}</code>, the same policy`).join("; ");
+  return `<section class="dcard">
+    <h2>Every agent, ranked</h2>
+    <p class="note">One rating per agent, fitted to every match of every saved tournament at once, on the Elo scale with 1500 the average: 100 points more wins about 64% of matches between them. The line is the 95% interval. An agent that met few opponents (⚠) may be ranked well off, since its rating rests on few comparisons.${alias ? ` ${alias}.` : ""}</p>
+    <div class="filters"><span class="muted">Show</span><div class="toggle" role="group">${filter}</div></div>
+    <div class="scroll"><table class="ranking">
+      <thead><tr>
+        <th></th><th class="team">Agent</th><th>Kind</th>
+        <th class="num">Rating</th><th class="chart">${stripAxis(domain, rating)}</th>
+        <th class="num" title="Of all its matches, against whoever it met">Won</th>
+        <th class="num">Opponents</th><th class="num">Matches</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </section>`;
+}
+
+// Explanations
+
+function explanationsHtml(e) {
+  if (!e) return loadingHtml("Reading the checks of the explanations…");
+  if (!e.verdicts.length) {
+    return `<p class="welcome">No check of the explanations has been run yet. Run <code>python -m noaimus.runner.checks faithfulness</code>, <code>robustness</code> and <code>seeds</code>, and <code>python -m noaimus.runner.probes</code>.</p>`;
+  }
+  const cards = e.verdicts.map((v) => `<section class="dcard verdict-card">
+      ${verdictPill(v.status)}
+      <h2>${esc(v.title)}</h2>
+      <p class="lede">${esc(v.text)}</p>
+    </section>`).join("");
+  const order = ["faithfulness", "robustness", "seeds", "probes"];
+  const details = order.filter((name) => e.checks[name]).map((name) => {
+    const view = e.checks[name];
+    return `<details class="check" ${dash.opened.has(name) ? "open" : ""} data-check="${name}">
+      <summary><h2>${esc(CHECK_TITLES[name])}</h2><span class="muted">${view.results.decisions.toLocaleString()} decisions · the numbers behind it</span></summary>
+      ${checkBodyHtml(view)}
+    </details>`;
+  }).join("");
+  return `<section class="dcard run">
+      <h2>Can the explanations be trusted?</h2>
+      <p class="lede">The checks run on <code>ppo-v2</code>'s decisions: whether its explanations follow what the network does, ignore what should not matter, and come out the same each time. See “Checking the explanations” in docs/STRATEGIES.md.</p>
+    </section>
+    <div class="verdicts">${cards}</div>
+    ${details}`;
+}
+
+// Lists of what a section can open
+
+const METHODS_OF_RUNS = { "self-play": "PPO self-play", tuning: "Tuning", cfr: "CFR" };
+
+function fileListHtml(section) {
+  const { kind, label } = SECTIONS[section];
+  const files = dash.files.filter((f) => f.kind === kind);
+  if (!files.length) return `<p class="welcome">There are no ${label.toLowerCase()} in the runs directory yet.</p>`;
+  const name = (f) => `<th scope="row" class="team"><button type="button" class="link" data-open="${esc(f.name)}">${esc(f.name.replace(/\.jsonl?$/, ""))}</button></th>`;
+  const changed = (f) => `<td class="muted">${esc(when(f.modified))}</td>`;
+  let head, rows;
+  if (kind === "run") {
+    head = `<th class="team">Run</th><th>Method</th><th>Status</th><th class="num">Training time</th><th>Changed</th>`;
+    rows = files.map((f) => `<tr>${name(f)}
+      <td>${esc(METHODS_OF_RUNS[f.method] || f.method || "")}</td>
+      <td>${f.status ? statusHtml(f.status) : `<span class="run-status running">Going, or stopped without saying</span>`}</td>
+      <td class="num">${f.seconds ? esc(duration(f.seconds)) : "–"}</td>
+      ${changed(f)}</tr>`);
+  } else {
+    head = `<th class="team">Tournament</th><th>Agents</th><th class="num">Deals</th><th>Changed</th>`;
+    rows = files.map((f) => `<tr>${name(f)}
+      <td class="agents">${esc((f.teams || []).join(", "))}</td>
+      <td class="num">${f.deals ?? ""}</td>
+      ${changed(f)}</tr>`);
+  }
+  return `<section class="dcard">
+    <h2>${esc(label)}</h2>
+    <p class="note">The most recently changed first. Choose one to open it.</p>
+    <div class="scroll"><table class="ranking">
+      <thead><tr>${head}</tr></thead>
+      <tbody>${rows.join("")}</tbody>
+    </table></div>
+  </section>`;
+}
+
 // Drawing and loading
 
 function renderDashboard() {
   hideTip();
   CHARTS.clear();
   const root = $("#dashboard");
-  if (dash.run) {
+  if (dash.section === "overview") {
+    root.innerHTML = overviewHtml(dash.overview, dash.explanations);
+  } else if (dash.section === "explanations") {
+    root.innerHTML = explanationsHtml(dash.explanations);
+  } else if (dash.run) {
     root.innerHTML = runHtml(dash.run);
     if (dash.tournament) $("#dash-evaluation").innerHTML = evaluationHtml(dash.tournament);
-  } else if (dash.check) {
-    root.innerHTML = checkHtml(dash.check);
   } else if (dash.tournament) {
     root.innerHTML = tournamentHtml(dash.tournament, dash.file || "Tournament");
   } else {
-    root.innerHTML = `<p class="welcome">${dash.files.length
-      ? "Choose a run, a tournament or a check of the explanations."
-      : "There are no run logs or saved tournaments yet. Log a run with <code>noaimus tune</code> or save one with <code>noaimus tournament --save</code>, in the runs directory, or open a tournament file above."}</p>`;
+    root.innerHTML = fileListHtml(dash.section);
   }
 }
 
 function fillFiles() {
-  const select = $("#dash-file");
-  const group = (kind, label) => {
+  const { kind, pick } = SECTIONS[dash.section];
+  $("#dash-pick").hidden = !kind;
+  $("#dash-open").hidden = dash.section !== "tournaments";
+  for (const button of $$("#dash-sections button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.section === dash.section));
+  }
+  if (kind) {
+    $("#dash-pick-label").textContent = pick;
     const files = dash.files.filter((f) => f.kind === kind);
-    if (!files.length) return "";
-    return `<optgroup label="${label}">${files.map((f) =>
-      `<option value="${esc(f.name)}" ${f.name === dash.file ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</optgroup>`;
-  };
-  select.innerHTML = `<option value="">${dash.files.length ? "Choose…" : "Nothing found"}</option>`
-    + group("run", "Runs") + group("tournament", "Tournaments")
-    + group("check", "Explanation checks");
-  if (!dash.files.some((f) => f.name === dash.file)) select.value = "";
+    $("#dash-file").innerHTML = `<option value="">${files.length ? "Choose…" : "Nothing found"}</option>`
+      + files.map((f) =>
+        `<option value="${esc(f.name)}" ${f.name === dash.file ? "selected" : ""}>${esc(f.name)}</option>`).join("");
+    if (!files.some((f) => f.name === dash.file)) $("#dash-file").value = "";
+  }
   $("#dash-hint").textContent = dash.root ? `From ${dash.root}` : "";
 }
 
@@ -1020,36 +1182,71 @@ async function openDashboard() {
   dash.files = files;
   fillFiles();
   renderDashboard();
+  await loadSection();
   follow();
 }
 
-// The address names the file shown and the runs compared with it, so the view
-// can be bookmarked.
+// What the overview and the explanations show, asked for each time they are
+// opened: the server keeps it until a file changes.
+async function loadSection() {
+  if (dash.section === "overview") {
+    const [overview, explanations] = await Promise.all([api("/api/overview"), api("/api/explanations")]);
+    dash.overview = overview;
+    dash.explanations = explanations;
+  } else if (dash.section === "explanations") {
+    dash.explanations = await api("/api/explanations");
+  } else {
+    return;
+  }
+  renderDashboard();
+}
+
+function closeFile() {
+  stopFollowing();
+  dash.file = null;
+  dash.run = null;
+  dash.tournament = null;
+  dash.pinned = false;
+  dash.changedAt = null;
+  dash.compared.clear();
+}
+
+async function openSection(section) {
+  closeFile();
+  dash.section = section;
+  history.replaceState(null, "", address());
+  fillFiles();
+  renderDashboard();
+  await loadSection();
+}
+
+// The address names the section, or the file shown and the runs compared with
+// it, so the view can be bookmarked.
 function address() {
-  if (!dash.file) return "#dashboard";
+  if (!dash.file) return dash.section === "overview" ? "#dashboard" : `#dashboard/${dash.section}`;
   const compared = [...dash.compared.keys()].map(encodeURIComponent).join(",");
   return `#dashboard/${encodeURIComponent(dash.file)}${compared ? `?compare=${compared}` : ""}`;
 }
 
 async function openFile(name) {
   const file = dash.files.find((f) => f.name === name);
-  dash.file = file ? name : null;
-  stopFollowing();
-  dash.run = null;
-  dash.tournament = null;
-  dash.check = null;
-  dash.pinned = false;
-  dash.changedAt = null;
-  dash.compared.clear();
+  closeFile();
   if (!file) {
     renderDashboard();
     return;
   }
   const query = `file=${encodeURIComponent(name)}`;
+  if (file.kind === "check") {
+    // A check is shown with the others, opened at its own numbers.
+    const view = await api(`/api/check?${query}`);
+    dash.opened.add(view.check);
+    await openSection("explanations");
+    return;
+  }
+  dash.file = name;
+  dash.section = file.kind === "tournament" ? "tournaments" : "runs";
   if (file.kind === "tournament") {
     dash.tournament = await api(`/api/tournament?${query}`);
-  } else if (file.kind === "check") {
-    dash.check = await api(`/api/check?${query}`);
   } else {
     dash.run = await api(`/api/run?${query}`);
     const last = dash.run.evaluations.at(-1);
@@ -1057,6 +1254,7 @@ async function openFile(name) {
     if (last) dash.tournament = await evaluationOf(dash.checkpoint);
   }
   history.replaceState(null, "", address());
+  fillFiles();
   renderDashboard();
   follow();
 }
@@ -1068,6 +1266,9 @@ function evaluationOf(checkpoint) {
 
 function setupDashboard() {
   $("#dash-file").addEventListener("change", (event) => guarded(() => openFile(event.target.value)));
+  for (const button of $$("#dash-sections button")) {
+    button.addEventListener("click", () => guarded(() => openSection(button.dataset.section)));
+  }
   $("#dash-refresh").addEventListener("click", () => guarded(async () => {
     await openDashboard();
     if (dash.file) await openFile(dash.file);
@@ -1082,9 +1283,11 @@ function setupDashboard() {
       } catch {
         throw new Error("that file is not JSON");
       }
+      closeFile();
+      dash.section = "tournaments";
       dash.tournament = await api("/api/tournament", data);
-      dash.run = null;
       dash.file = file.name;
+      fillFiles();
       $("#dash-file").value = "";
       renderDashboard();
     });
@@ -1102,7 +1305,30 @@ function setupDashboard() {
 
   const root = $("#dashboard");
   setupCharts(root);
+  root.addEventListener("toggle", (event) => {
+    const check = event.target.dataset?.check;
+    if (!check) return;
+    if (event.target.open) dash.opened.add(check);
+    else dash.opened.delete(check);
+  }, true);
   root.addEventListener("click", (event) => {
+    const open = event.target.closest("[data-open]");
+    if (open) {
+      guarded(() => openFile(open.dataset.open));
+      return;
+    }
+    const family = event.target.closest("[data-family]");
+    if (family) {
+      dash.family = family.dataset.family;
+      renderDashboard();
+      return;
+    }
+    const link = event.target.closest("[data-section-link]");
+    if (link) {
+      event.preventDefault();
+      guarded(() => openSection(link.dataset.sectionLink));
+      return;
+    }
     const replay = event.target.closest("button.replay");
     if (replay) {
       guarded(() => replayGame(replay));
@@ -1150,9 +1376,13 @@ async function openFromAddress() {
   const match = location.hash.match(/^#dashboard(?:\/([^?]*))?(?:\?compare=(.*))?$/);
   if (!match) return;
   $('.tabs button[data-mode="dashboard"]').click();
-  if (match[1]) {
+  const target = match[1] && decodeURIComponent(match[1]);
+  if (target && SECTIONS[target]) {
+    dash.section = target;
     await openDashboard();
-    await openFile(decodeURIComponent(match[1]));
+  } else if (target) {
+    await openDashboard();
+    await openFile(target);
     for (const name of (match[2] || "").split(",").filter(Boolean)) {
       if (dash.files.some((f) => f.kind === "run" && f.name === decodeURIComponent(name))) {
         await toggleCompare(decodeURIComponent(name), true);

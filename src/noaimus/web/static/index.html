@@ -43,9 +43,15 @@
     <span class="hint">A file saved with <code>noaimus play --log</code> or downloaded here.</span>
   </div>
   <div class="fields" data-for="dashboard">
-    <label>Run, tournament or check <select name="file" id="dash-file"></select></label>
+    <div class="toggle sections" role="group" aria-label="Section" id="dash-sections">
+      <button type="button" data-section="overview" aria-pressed="true">Overview</button>
+      <button type="button" data-section="runs">Training runs</button>
+      <button type="button" data-section="tournaments">Tournaments</button>
+      <button type="button" data-section="explanations">Explanations</button>
+    </div>
+    <label id="dash-pick" hidden><span id="dash-pick-label">Run</span> <select name="file" id="dash-file"></select></label>
     <button type="button" id="dash-refresh">Refresh</button>
-    <label class="file">Or open a tournament
+    <label class="file" id="dash-open" hidden>Or open a tournament
       <input name="tournament" type="file" accept=".json,application/json">
     </label>
     <span class="hint" id="dash-hint"></span>

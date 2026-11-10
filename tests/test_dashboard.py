@@ -1,5 +1,6 @@
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from noaimus.runner.game import play_game
 from noaimus.training import TuningSettings, tune
 from noaimus.web import App
 from noaimus.web.dashboard import Library, evaluation_view, run_view, tournament_view
+from noaimus.web.overview import explanations_view, overview_view
 
 EVALUATION = EvaluationSettings(opponents=("passive", "random"), deals=2, seed=4)
 
@@ -351,3 +353,46 @@ def test_the_checks_of_the_explanations_are_listed_and_shown(tmp_path: Path) -> 
     assert set(correlation) == {"value", "low", "high", "count"}
     assert correlation["low"] <= correlation["value"] <= correlation["high"]
     assert get(app, "/api/check?file=other.json")[0] == 404
+
+
+def test_the_overview_ranks_every_agent_of_every_tournament(runs: Path) -> None:
+    overview = App(runs).handle("GET", "/api/overview")
+    view = json.loads(overview[2])
+    assert overview[0] == 200 and view["tournaments"] == 1
+    names = [agent["name"] for agent in view["agents"]]
+    assert sorted(names) == ["hand-strength", "passive", "random-low"]
+    ratings = [agent["rating"]["value"] for agent in view["agents"]]
+    assert ratings == sorted(ratings, reverse=True)
+    assert {agent["family"] for agent in view["agents"]} == {"Heuristic", "Baseline"}
+
+
+def test_the_overview_counts_an_agent_saved_under_two_names_once() -> None:
+    tournament = small_tournament()
+    renamed = overview_view({"a": tournament, "b": _renamed(tournament)})
+    assert "cfr-v2" not in {agent["name"] for agent in renamed["agents"]}
+    cfr = next(agent for agent in renamed["agents"] if agent["name"] == "cfr")
+    assert cfr["tournaments"] == ["b"] and cfr["family"] == "CFR"
+
+
+def _renamed(tournament: Any) -> Any:
+    def name(team: str) -> str:
+        return "cfr-v2" if team == "passive" else team
+
+    pairings = tuple(
+        replace(p, teams=(name(p.teams[0]), name(p.teams[1])))
+        for p in tournament.pairings
+    )
+    teams = tuple(name(t) for t in tournament.teams)
+    return replace(tournament, teams=teams, pairings=pairings)
+
+
+def test_the_explanations_page_gives_a_verdict_for_each_check() -> None:
+    checks = {
+        name: json.loads((CHECKS / f"{name}.json").read_text(encoding="utf-8"))
+        for name in ("faithfulness", "robustness", "seeds", "probes")
+    }
+    verdicts = explanations_view(checks)["verdicts"]
+    assert [v["status"] for v in verdicts] == ["pass", "pass", "pass", "partly", "info"]
+    noisy = json.loads(json.dumps(checks["faithfulness"]))
+    noisy["shapley"]["rank correlation with all randomised"]["mean"] = 0.9
+    assert explanations_view({"faithfulness": noisy})["verdicts"][0]["status"] == "fail"
