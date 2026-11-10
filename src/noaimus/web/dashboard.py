@@ -300,6 +300,7 @@ def run_view(run: Run) -> dict[str, Any]:
             "opponents": list(run.evaluation.opponents),
         },
         "started": run.started,
+        "code": None if run.code is None else dict(run.code),
         "status": run.status,
         "seconds": run.seconds,
         # The last step the run has logged anything about.

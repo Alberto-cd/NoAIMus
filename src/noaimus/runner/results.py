@@ -14,6 +14,7 @@ from typing import Any
 
 from noaimus.engine import Lance
 from noaimus.runner.log import decode_config, encode_config
+from noaimus.runner.provenance import provenance
 from noaimus.runner.tournament import (
     GameResult,
     LancePlay,
@@ -89,7 +90,9 @@ def decode_tournament(data: dict[str, Any]) -> Tournament:
 
 
 def save_tournament(tournament: Tournament, path: Path) -> None:
-    path.write_text(tournament_to_json(tournament) + "\n", encoding="utf-8")
+    """Save the tournament, with the code that played it."""
+    data = {**encode_tournament(tournament), "code": provenance()}
+    path.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def load_tournament(path: Path) -> Tournament:

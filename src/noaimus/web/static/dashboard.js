@@ -461,6 +461,7 @@ function runHtml(run) {
     ["Checkpoints", run.checkpoints.length],
     ["Training time", duration(run.seconds ?? run.checkpoints.at(-1)?.seconds)],
     ["Started", when(run.started)],
+    ...(run.code ? [["Code", `${run.code.version ?? "?"} at ${(run.code.commit || "an unknown commit").slice(0, 10)}${run.code["uncommitted changes"] ? ", with changes not committed" : ""}`]] : []),
   ];
   const settings = Object.entries(run.settings).map(([key, value]) =>
     `<div><dt>${esc(key.replaceAll("_", " "))}</dt><dd>${esc(settingValue(value))}</dd></div>`).join("");
