@@ -70,12 +70,12 @@ A tournament file holds its seed, deals and agents, so `noaimus tournament --age
 | `runs/cfr-versions.json` | `cfr-full`, `cfr-v2`, `cfr-rnr`, `tuned-expert`, `expert`, `random` | 200 from seed 7001 |
 | `runs/search-0.4.json` | every search agent, the CFR policies and `tuned-expert` | 200 from seed 7001 |
 | `runs/rl/<a>-vs-<b>.json` | each network against one agent | 200 from seed 7001 |
-| `runs/everyone.json` | 19 agents: all but the search variants | 200 from seed 7001 |
-| `runs/tuned-runs.json` | the last checkpoints of the four tuning runs, `expert` and the baselines | 300 from seed 2 |
+| `runs/everyone.json` | every agent, `cfr-v2` as `cfr` | 200 from seed 7001 |
+| `runs/tuned-runs.json` | `run1-stones`, `run2-pool`, `run3-self` and `run4-mixed`, the last checkpoints of the four tuning runs (`run4-mixed` is `tuned-expert` before rounding), `expert` and the baselines | 300 from seed 2 |
 
 `noaimus tournament` plays its pairings one after the other. Tournaments from the same seed on as many deals play the same deals, so a long one can be played a pairing at a time, in several processes, and merged; `python -m noaimus.runner.everyone` does that for `runs/everyone.json`, reusing every pairing already saved on those deals and saving each new one as it ends, so a stopped run picks up where it left off. `search-0.4.json` was played six pairings at a time in the same way, before that module existed.
 
-`tuned-runs.json` was played from the four runs' parameters, as teams `noaimus tournament` does not know by name; how they were built is not recorded, so it is the one tournament here that cannot be played again from a command.
+The first three tuning runs are agents by those names, with their logs' last parameters, and replay the games of `tuned-runs.json`; `run4-mixed` is not, as `tuned-expert` plays its parameters rounded.
 
 ## The checks of the explanations
 
@@ -89,4 +89,3 @@ A tournament file holds its seed, deals and agents, so `noaimus tournament --age
 ## Not reproducible yet
 
 - **ISMCTS plays by the clock.** Its tournaments, `search-0.4.json`, the `rl/` ones with an ISMCTS agent, and `everyone.json`, reproduce only statistically. A search by a fixed number of iterations would make them exact.
-- **`tuned-runs.json`** has no command, as above.

@@ -37,7 +37,9 @@ PARTS = RUNS / ".everyone"
 RESULT = RUNS / "everyone.json"
 STATUS = RUNS / "everyone-status.txt"
 
-# Every agent but the variants of the search agents.
+# Every agent, in the order they joined: the pairings of an agent are played
+# before those of the agents after it, so a run stopped early has the first
+# ones complete.
 EVERYONE = (
     "random",
     "random-low",
@@ -58,10 +60,21 @@ EVERYONE = (
     "ismcts-game",
     "ismcts-chance",
     "ismcts-cfr",
+    # Added after the first 19 had all met.
+    "run1-stones",
+    "run2-pool",
+    "run3-self",
+    "cfr-v1",
+    "determinised-chance-20",
+    "ismcts-chance-unanchored",
+    "ismcts-unanchored",
+    "determinised-uniform",
+    "determinised-weighed",
 )
 
-# Names under which the same agent was saved: `cfr` plays the policy `cfr-v2`.
-ALIASES = {"cfr-v2": "cfr"}
+# Names under which the same agent was saved: `cfr` plays the policy `cfr-v2`,
+# and `tuned-expert` the parameters of tuning run 4, rounded.
+ALIASES = {"cfr-v2": "cfr", "run4-mixed": "tuned-expert"}
 
 # The agents that search, which take far longer a game than the others.
 SEARCHERS = ("determinised", "ismcts")
@@ -166,8 +179,10 @@ def main(argv: list[str] | None = None) -> None:
     missing = [
         pair for pair in combinations(EVERYONE, 2) if frozenset(pair) not in have
     ]
-    # The longest first, so the last ones to finish are short.
-    missing.sort(key=_cost, reverse=True)
+    # By the agent that joined last, then the longest first, so that the last
+    # ones of each agent to finish are short.
+    order = {name: i for i, name in enumerate(EVERYONE)}
+    missing.sort(key=lambda pair: (max(order[name] for name in pair), -_cost(pair)))
     _log(f"{len(have)} pairings found, {len(missing)} to play")
     with ProcessPoolExecutor(args.workers) as pool:
         futures = [pool.submit(_play, pair) for pair in missing]

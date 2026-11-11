@@ -12,8 +12,9 @@ from typing import Any
 from noaimus.runner.metrics import pooled_ratings
 from noaimus.runner.tournament import Pairing, Tournament
 
-# Names under which the same agent was saved: `cfr` plays the policy `cfr-v2`.
-ALIASES = {"cfr-v2": "cfr"}
+# Names under which the same agent was saved: `cfr` plays the policy `cfr-v2`,
+# and `tuned-expert` the parameters of tuning run 4, rounded to three decimals.
+ALIASES = {"cfr-v2": "cfr", "run4-mixed": "tuned-expert"}
 
 # The kinds of agent, by how they decide, with a test of the name for each.
 FAMILIES: tuple[tuple[str, str], ...] = (
