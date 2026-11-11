@@ -90,4 +90,3 @@ A tournament file holds its seed, deals and agents, so `noaimus tournament --age
 
 - **ISMCTS plays by the clock.** Its tournaments, `search-0.4.json`, the `rl/` ones with an ISMCTS agent, and `everyone.json`, reproduce only statistically. A search by a fixed number of iterations would make them exact.
 - **`tuned-runs.json`** has no command, as above.
-- **Two logs are not results.** `runs/self-play-made-up.jsonl` is made-up data, written to show the dashboard's self-play views before any self-play run existed, and `runs/a.jsonl` is a short tuning run of the hand-strength agent left from trying the command out. Neither is quoted anywhere.
