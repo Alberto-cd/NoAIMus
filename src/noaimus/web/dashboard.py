@@ -22,7 +22,7 @@ from noaimus.runner.metrics import (
     ratings,
     standings,
 )
-from noaimus.runner.results import decode_tournament
+from noaimus.runner.results import decode_tournament, read_text
 from noaimus.runner.runs import Run, load_run
 from noaimus.runner.tournament import Tournament
 from noaimus.web.overview import explanations_view, overview_view
@@ -70,7 +70,9 @@ class Library:
             relative = path.relative_to(self.root)
             if any(part.startswith(".") for part in relative.parts):
                 continue
-            if not path.is_file() or path.suffix not in (".json", ".jsonl"):
+            if not path.is_file() or not path.name.endswith(
+                (".json", ".jsonl", ".json.gz")
+            ):
                 continue
             stat = path.stat()
             kind, about = self._kind(path, _Stamp(stat.st_mtime_ns, stat.st_size))
@@ -138,7 +140,7 @@ class Library:
         if cached is not None and cached[0] == stamp:
             return cached[1]
         try:
-            tournament = decode_tournament(json.loads(path.read_text(encoding="utf-8")))
+            tournament = decode_tournament(json.loads(read_text(path)))
         except (KeyError, TypeError, ValueError) as error:
             raise FileError(f"{name} is not a tournament that can be read") from error
         self._tournaments[path] = (stamp, tournament)
@@ -206,20 +208,27 @@ class Library:
         kind: str | None = None
         about: dict[str, Any] = {}
         try:
-            with path.open(encoding="utf-8") as file:
-                if path.suffix == ".jsonl":
+            if path.suffix == ".jsonl":
+                with path.open(encoding="utf-8") as file:
                     first = json.loads(file.readline())
-                    if first.get("type") == "run":
-                        kind = "run"
-                        about = {"method": first.get("method"), **_ending(path)}
-                else:
-                    data = json.load(file)
-                    if "pairings" in data:
-                        kind = "tournament"
-                        about = {"teams": list(data["teams"]), "deals": data["deals"]}
-                    elif check_kind(data) is not None:
-                        kind = "check"
-        except (OSError, UnicodeDecodeError, ValueError, AttributeError, TypeError):
+                if first.get("type") == "run":
+                    kind = "run"
+                    about = {"method": first.get("method"), **_ending(path)}
+            else:
+                data = json.loads(read_text(path))
+                if "pairings" in data:
+                    kind = "tournament"
+                    about = {"teams": list(data["teams"]), "deals": data["deals"]}
+                elif check_kind(data) is not None:
+                    kind = "check"
+        except (
+            OSError,
+            EOFError,
+            UnicodeDecodeError,
+            ValueError,
+            AttributeError,
+            TypeError,
+        ):
             pass
         self._kinds[path] = (stamp, kind, about)
         return kind, about

@@ -16,6 +16,7 @@ from noaimus.runner import (
     evaluation_game,
     head_to_head,
     load_run,
+    load_tournament,
     play_tournament,
     ratings,
     save,
@@ -70,6 +71,23 @@ def test_the_library_lists_run_logs_and_tournaments_only(runs: Path) -> None:
         ("tuning.jsonl", "run"),
         ("older/baselines.json", "tournament"),
     }
+
+
+def test_a_gzipped_tournament_is_saved_listed_and_read(tmp_path: Path) -> None:
+    tournament = small_tournament()
+    save_tournament(tournament, tmp_path / "big.json.gz")
+    save_tournament(tournament, tmp_path / "again.json.gz")
+    first = (tmp_path / "big.json.gz").read_bytes()
+    assert first[:2] == b"\x1f\x8b"
+    library = Library(tmp_path)
+    assert {(f["name"], f["kind"]) for f in library.files()} == {
+        ("big.json.gz", "tournament"),
+        ("again.json.gz", "tournament"),
+    }
+    assert library.tournament("big.json.gz") == tournament
+    assert load_tournament(tmp_path / "big.json.gz") == tournament
+    # The same tournament gives the same bytes, whatever the file is called.
+    assert first == (tmp_path / "again.json.gz").read_bytes()
 
 
 def test_the_library_lists_the_most_recently_changed_first(runs: Path) -> None:

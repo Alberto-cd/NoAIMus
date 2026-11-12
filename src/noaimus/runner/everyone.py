@@ -7,7 +7,7 @@ its pairings can be put in one tournament with any others played on them.
 
 `python -m noaimus.runner.everyone` plays the pairings of `EVERYONE` that no
 saved tournament has, in `--workers` processes, and merges them all into
-`runs/everyone.json`. Each pairing is saved to `runs/.everyone/` as it ends, so
+`runs/everyone.json.gz`. Each pairing is saved to `runs/.everyone/` as it ends, so
 a stopped run picks up where it left off. Progress goes to
 `runs/everyone-status.txt`.
 """
@@ -21,7 +21,7 @@ from itertools import combinations
 from pathlib import Path
 
 from noaimus.engine import GameConfig
-from noaimus.runner.results import decode_tournament, save_tournament
+from noaimus.runner.results import decode_tournament, read_text, save_tournament
 from noaimus.runner.tournament import (
     Pairing,
     Team,
@@ -34,7 +34,7 @@ SEED = 7001
 DEALS = 200
 RUNS = Path("runs")
 PARTS = RUNS / ".everyone"
-RESULT = RUNS / "everyone.json"
+RESULT = RUNS / "everyone.json.gz"
 STATUS = RUNS / "everyone-status.txt"
 
 # Every agent, in the order they joined: the pairings of an agent are played
@@ -90,11 +90,11 @@ def found(paths: Iterable[Path]) -> dict[frozenset[str], Pairing]:
     pairings: dict[frozenset[str], Pairing] = {}
     for path in paths:
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(read_text(path))
             if not isinstance(data, dict) or "pairings" not in data:
                 continue
             tournament = decode_tournament(data)
-        except (OSError, UnicodeDecodeError, KeyError, TypeError, ValueError):
+        except (OSError, EOFError, UnicodeDecodeError, KeyError, TypeError, ValueError):
             continue
         same = (
             tournament.seed == SEED

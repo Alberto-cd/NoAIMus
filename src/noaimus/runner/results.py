@@ -3,10 +3,14 @@
 A file holds the result of every game, which is all the metrics need. The games
 themselves are not kept: they can be played again from the seeds.
 
+A path ending in `.gz` is saved and read gzipped: the round-robin of every
+agent is too big for GitHub otherwise.
+
 Version 2 added the counts of each lance and of raises. A file of version 1 is
 read with those counts at zero.
 """
 
+import gzip
 import json
 from dataclasses import asdict
 from pathlib import Path
@@ -92,11 +96,24 @@ def decode_tournament(data: dict[str, Any]) -> Tournament:
 def save_tournament(tournament: Tournament, path: Path) -> None:
     """Save the tournament, with the code that played it."""
     data = {**encode_tournament(tournament), "code": provenance()}
-    path.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
+    text = json.dumps(data, ensure_ascii=False) + "\n"
+    if path.suffix == ".gz":
+        # No name or time in the header, so the same tournament gives the same bytes.
+        with path.open("wb") as raw, gzip.GzipFile("", "wb", 9, raw, 0) as file:
+            file.write(text.encode("utf-8"))
+    else:
+        path.write_text(text, encoding="utf-8")
+
+
+def read_text(path: Path) -> str:
+    """The text of a file, gunzipped if its name ends in `.gz`."""
+    if path.suffix == ".gz":
+        return gzip.decompress(path.read_bytes()).decode("utf-8")
+    return path.read_text(encoding="utf-8")
 
 
 def load_tournament(path: Path) -> Tournament:
-    return tournament_from_json(path.read_text(encoding="utf-8"))
+    return tournament_from_json(read_text(path))
 
 
 def _encode(game: GameResult) -> dict[str, Any]:
