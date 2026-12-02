@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 7 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 8 are done; the rest have not been started.
 
 ## Releases
 
@@ -13,7 +13,7 @@ Each release is cut from `develop` through a `release/<version>` branch and tagg
 | 0.3.0 | 5 | Tuned heuristic agent | Released |
 | 0.4.0 | 6 | Search and game-theoretic agents | Released |
 | 0.5.0 | 7 | Reinforcement learning agents | Released |
-| 0.6.0 | 8 | Explanations in the browser app | Not started |
+| 0.6.0 | 8 | Explanations in the browser app | Released |
 | 1.0.0 | 9 | Full tournament and written analysis; agent interface and log format considered stable | Not started |
 | next minor | 10 | LAN multiplayer server | Not started |
 
