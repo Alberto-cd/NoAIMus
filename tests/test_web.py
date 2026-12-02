@@ -242,3 +242,83 @@ def test_serve_starts_the_web_app(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cards_are_sent_by_number_and_suit() -> None:
     card = Environment(seed=1).game.hands[0][0]
     assert encode_card(card) == {"number": card.number, "suit": card.suit.value}
+
+
+def test_every_frame_says_how_many_moves_led_to_it() -> None:
+    table = told(3)
+    frames = table.frames
+    assert frames[0]["moves"] == 0
+    assert frames[-1]["moves"] == len(table.environment.game.actions)
+    for frame in frames:
+        if frame["last"] is not None and frame["phase"] != "showdown":
+            assert frame["moves"] >= 1
+
+
+def test_any_decision_of_a_told_game_is_explained() -> None:
+    app = App()
+    _, game = post(
+        app, "/api/watch", {"first": "expert", "second": "ppo-v2", "seed": 4}
+    )
+    record = game["record"]
+    for frame in game["frames"][:12]:
+        if frame["turn"] is None or frame["phase"] == "showdown":
+            continue
+        request = {"agent": "expert", "record": record, "moves": frame["moves"]}
+        status, explained = post(app, "/api/explain", request)
+        assert status == 200
+        assert explained["seat"] == frame["turn"]
+        assert explained["summary"]
+    status, explained = post(
+        app, "/api/explain", {"agent": "ppo-v2", "record": record, "moves": 0}
+    )
+    assert status == 200
+    assert explained["options"] and explained["factors"]
+    assert explained["counterfactuals"]
+
+
+def test_a_game_being_played_is_explained_only_at_the_persons_turn() -> None:
+    app = App()
+    _, game = post(app, "/api/play", {"seed": 7})
+    key = game["id"]
+    status, explained = post(app, "/api/explain", {"agent": "expert", "game": key})
+    assert status == 200
+    assert explained["seat"] == 0
+    # Only the person's turns are ever explained: the others' cards stay hidden.
+    for _ in range(5):
+        if game["record"] is not None:
+            break
+        status, explained = post(app, "/api/explain", {"agent": "ppo-v2", "game": key})
+        assert status == 200
+        assert explained["seat"] == 0
+        _, game = post(app, f"/api/play/{key}", {"action": game["legal"][0]})
+    assert post(app, "/api/explain", {"agent": "expert", "game": "nope"})[0] == 404
+
+
+def test_a_position_that_is_not_in_the_record_is_refused() -> None:
+    app = App()
+    _, game = post(app, "/api/watch", {"seed": 4})
+    record = game["record"]
+    for moves in (-1, len(record["actions"]) + 1, len(record["actions"])):
+        request = {"agent": "expert", "record": record, "moves": moves}
+        assert post(app, "/api/explain", request)[0] == 400
+
+
+def test_a_network_is_explained_by_the_attribution_asked_for() -> None:
+    app = App()
+    _, game = post(
+        app, "/api/watch", {"first": "ppo-v2", "second": "expert", "seed": 4}
+    )
+    request = {"agent": "ppo-v2", "record": game["record"], "moves": 0}
+    weights = {}
+    for method in ("integrated gradients", "shapley"):
+        status, explained = post(
+            app, "/api/explain", {**request, "attribution": method}
+        )
+        assert status == 200
+        assert explained["attribution"] == method
+        weights[method] = [f["weight"] for f in explained["factors"]]
+    assert weights["integrated gradients"] != weights["shapley"]
+    status, _ = post(app, "/api/explain", {**request, "attribution": "lime"})
+    assert status == 400
+    _, explained = post(app, "/api/explain", {**request, "agent": "expert"})
+    assert explained["attribution"] is None

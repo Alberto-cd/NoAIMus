@@ -106,16 +106,16 @@ The agents turned out to go round in a circle, so no one agent is strongest agai
 
 Shows why an agent makes each decision, so a human can learn to play mus from it. Explanations for neural agents are the priority.
 
-- [ ] Common explanation interface: each agent returns its decision together with an explanation
-- [ ] Heuristic agents: the rule that fired and the thresholds it compared against
-- [ ] Search agents: value and visit count per legal action, and the sampled hands behind them
-- [ ] Neural agents: feature attribution (integrated gradients, SHAP) over the observation encoding
-- [ ] Neural agents: counterfactuals, for example how the decision changes if one card is swapped
-- [ ] Neural agents: probes for concepts in the hidden layers, such as hand strength or the partner's likely hand
-- [ ] Faithfulness checks: explanations change when the weights are randomised, and removing the top-attributed features changes the decision
-- [ ] Robustness checks: explanations stay the same under changes that should not matter, such as changing card suits or swapping cards that are equivalent in 8 reyes (3 for a king, 2 for an ace)
-- [ ] Robustness checks: explanations agree across random seeds of the explanation method and across neural agents trained with different seeds
-- [ ] Explanation mode in the browser app: choose an agent and see its suggested move and explanation at every decision, while playing or replaying a game
+- [x] Common explanation interface: each agent returns its decision together with an explanation
+- [x] Heuristic agents: the rule that fired and the thresholds it compared against
+- [x] Search agents: value and visit count per legal action, and the sampled hands behind them
+- [x] Neural agents: feature attribution (integrated gradients, SHAP) over the observation encoding
+- [x] Neural agents: counterfactuals, for example how the decision changes if one card is swapped
+- [x] Neural agents: probes for concepts in the hidden layers, such as hand strength or the partner's likely hand
+- [x] Faithfulness checks: explanations change when the weights are randomised, and removing the top-attributed features changes the decision
+- [x] Robustness checks: explanations stay the same under changes that should not matter, such as changing card suits or swapping cards that are equivalent in 8 reyes (3 for a king, 2 for an ace)
+- [x] Robustness checks: explanations agree across random seeds of the explanation method and across neural agents trained with different seeds (closely across seeds of the method; only in part across networks, as found in docs/STRATEGIES.md)
+- [x] Explanation mode in the browser app: choose an agent and see its suggested move and explanation at every decision, while playing or replaying a game
 
 **Done when:** for any agent the player chooses, the browser app explains each of its decisions, and the explanations for neural agents pass the faithfulness and robustness checks.
 

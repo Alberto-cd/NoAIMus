@@ -359,6 +359,70 @@ What the tuning changed, from the defaults:
 
 Its bluffs in pares and juego come cheap: only those who have pares or juego play those lances, so a bet there gives little away, and an opponent who holds them and accepts would have won anyway. Over the whole game a third of its bets are bluffs. It has only been tuned and tested against these opponents: a player who calls its bluffs in pares and juego, or punishes its steals from the last seat, may well beat it.
 
+## Explanations
+
+Every agent can say why it makes a decision: `agent.explain(observation)` makes the decision `act` would, drawing any random choice the same way, and returns it with an `Explanation`:
+
+| Part | Holds |
+| --- | --- |
+| `summary` | A sentence a player can read |
+| `factors` | The quantities that weighed in it, each with its name and value, and either the threshold a rule compared it with or, for an attribution, how far it pushed towards the action |
+| `options` | The actions weighed, each with what the agent made of it: a probability, a mean value, a number of visits |
+
+An agent that cannot say why gives its decision and no reasons.
+
+**Heuristic agents** name the rule that decided and the numbers it compared. The expert, holding S 7 6 5 against a bet of 5 in grande: "Declines envido 5: it has a 1% chance of beating them in grande, reading their bet as a sign of a good hand, less than the 50% that would make risking 5 stones worth more than giving up 1." Discarding, it weighs every discard by what the hand it leaves is worth after the draw, and a tuned expert says when it bluffs and how often it does. `hand-strength` names the strength it compared and its threshold, `random` the chance it gave each action, and `passive` its one rule.
+
+**CFR agents** give how often their policy plays each choice where they stand, read from the policy, and say that it mixes its choices on purpose; where they play as the expert, discarding or where the policy never met the situation, they say so and give the expert's reasons.
+
+**Search agents** give each action they weighed with what the search made of it, and some of the ways they took the hidden cards to lie. Determinised Monte Carlo gives each action's mean value over the deals it searched, with its standard error, and says whether it left the expert's choice and by how much; ISMCTS gives each action tried at the root with its visits, mean and spread. Values are in stones, or as a chance of winning the game for the objectives that play for it. `ismcts-chance`, at 12 to 30 with R R C 7 as mano in grande: "Plays envido 5: it tried it most, in 341 of 1024 iterations, and it came to a 13% chance of winning the game on average." The worlds shown, five, are the four hands of deals drawn by `deal_worlds` in the core as the search draws its own, from the same key and weighed the same way by how well they explain the others' moves: after an opponent's bet in grande, the hands dealt to it are mostly those with kings.
+
+**Neural agents** give the probability of each action their policy might have played, and the features of the [encoding](ENVIRONMENT.md#encoding) that moved the one it chose most, by name. An attribution says how much a feature moved the action's log-odds, log *p* / (1 − *p*), from the typical observation, the mean of every encoded decision in 40 games between tuned experts (kept in `src/noaimus/agents/data/typical.npy`, since agents may not play games of their own, and written again by `python -m noaimus.runner.typical`), to the one seen: positive for a feature that pushed towards the action, negative for one that pushed away. Log-odds rather than the probability, since a policy is often all but sure of its choice, and its probability then barely moves even when a feature counts; the typical observation rather than one with every feature at 0, since a blank observation is unlike any the network met, and against it what every position shares, the rules among them, would be credited with the decision.
+
+Two methods are available, and their attributions both add up to the change in log-odds:
+
+- **Integrated gradients**, the default: the gradient averaged along the straight line from the typical observation to the one seen, times how far each feature moved. Its total is right within the error of the average, which 64 steps keep small.
+- **Sampled Shapley values**, `NeuralAgent(..., attribution="shapley")`: in 16 random orders the features are switched from their typical value to theirs one at a time, each credited with the change it makes. Its total is exact, and a feature at its typical value is credited with nothing.
+
+A network also says what it would do with one card of its hand swapped for a card of another rank, each rank of the hand for each of the others, the card put in being one it neither holds nor threw away: what it would most likely play then, and the chance it would then give the action it chose. The swap that would most change its mind is told in the summary.
+
+`ppo-v2`, holding S 7 6 5 against a bet of 5 in grande at 12 to 30: "Plays no quiero, which its policy gives a 100% chance; in log-odds, most moved by bet: open (−2.0), score: them (−1.8), bet: stake (+1.5). … With R in place of 5, it would most likely play quiero." The Shapley values put the same three first, and a king in place of any of its cards is the only swap that makes it accept.
+
+### Checking the explanations
+
+An attribution can look plausible and still say little about the network. `python -m noaimus.runner.checks faithfulness|robustness|seeds` tests those of `ppo-v2` on the decisions it makes in 20 games against `tuned-expert`, 993 decisions in all, each explained for the action it likes most, and keeps what it found in `runs/explanations/`, which the dashboard draws. Attributions are compared over the features that differ from the typical observation, the only ones they can credit, by their rank correlation.
+
+**Faithfulness: the explanations follow the network.**
+
+| Test | Integrated gradients | Shapley values |
+| --- | --- | --- |
+| Rank correlation with the attributions of the network with its heads drawn anew | 0.22 | 0.22 |
+| … with every weight drawn anew | −0.03 | −0.02 |
+| Change in log-odds with the top feature set to its typical value, against a random one | 1.98 against 0.10 | 2.06 against 0.11 |
+| … the top 3, against 3 at random | 1.94 against 0.25 | 2.14 against 0.24 |
+| … the top 5, against 5 at random | 2.38 against 0.39 | 2.47 against 0.32 |
+
+With every weight drawn anew, the attributions are unrelated to the trained network's, so they come from what it learned rather than from the inputs alone; with only the heads drawn anew, they keep a little of their order, as the trained hidden layers remain. Setting the most credited feature to its typical value moves the decision about twenty times as far as setting a random one. Three features move it little more than one, and sometimes less, since features act together: taking away the second can undo some of what taking away the first did.
+
+**Robustness: the explanations ignore what should not matter.** Moving every suit round, and swapping a rey for a 3 or an as for a 2 in 8 reyes in the 866 decisions where the hand had one and no card had been thrown, changes no attribution at all, by either method: the encoding counts cards by rank, so the network cannot tell such hands apart. The Shapley values sampled from two seeds agree, with a rank correlation of 0.93 and 86% of the five largest in common; the two methods agree as much with each other, at 0.92.
+
+**Across networks trained alike.** `ppo-v2` was trained twice more with its recipe, with seeds 2 and 3 in place of 1 (`runs/ppo-v2-seed2.jsonl`, `runs/ppo-v2-seed3.jsonl`, which keep the evaluations every 250,000 games and the last league, without the bets by lance of each game), and the three networks explained the same 993 decisions, each for the action `ppo-v2` likes most (`python -m noaimus.runner.checks seeds`). The other two like that action most in 80% of them. Their attributions agree with `ppo-v2`'s by integrated gradients, a rank correlation of 0.43 and 58% of the five largest in common; by shapley, a rank correlation of 0.45 and 59% of the five largest in common. That is far above the agreement with a network whose weights are drawn anew, about 0, but far below that of two seeds of the Shapley sampling, 0.93: networks trained alike share their broad reading of a position, mostly the same few features at the top, but not the order of the rest. An explanation says how the one network weighs a decision, not how any network trained this way would.
+
+### Probes
+
+What do a network's hidden layers know? `python -m noaimus.runner.probes` reads concepts from `ppo-v2`'s inputs and from each of its hidden layers by ridge regression, on its decisions in 200 games against `tuned-expert` with every hand whole, 9,509 in all. Each probe is fitted on three quarters of the games, its penalty chosen by holding out each of those quarters in turn, and scored by its R² on the decisions of the last quarter, 2,427 of them. The same layers of a network with its weights drawn anew show how much any such layer would make of the inputs. The results are kept in `runs/explanations/probes.json`.
+
+| Concept | Inputs | Hidden layer 1 | Hidden layer 2 | Layer 1, weights drawn anew | Layer 2, weights drawn anew |
+| --- | --- | --- | --- | --- | --- |
+| Own strength in grande | 1.00 | 0.99 | 0.95 | 0.99 | 0.96 |
+| Partner's strength in grande | 0.14 | 0.08 | 0.05 | 0.07 | 0.05 |
+| Partner's strength in chica | 0.12 | 0.07 | 0.06 | 0.06 | 0.06 |
+| Partner has pares | 0.21 | 0.19 | 0.16 | 0.20 | 0.19 |
+| Partner has juego | 0.10 | 0.06 | 0.04 | 0.05 | 0.04 |
+| Best opponent's strength in grande | 0.32 | 0.28 | 0.21 | 0.26 | 0.21 |
+
+Its own strength, a feature of the encoding, is read from every layer, as it should be. What it cannot see is another matter: the inputs tell a little of the partner's and the opponents' hands, through their bets and declarations, and the hidden layers keep less of that than the inputs hold, the second less than the first, and no more than layers with their weights drawn at random. `ppo-v2` does not work out what the others hold: it plays on its own hand and the state of the table, which fits how often it folds, and what a player who bets with anything takes from it.
+
 ## Training
 
 For every strategy that needs training, the repo will hold:

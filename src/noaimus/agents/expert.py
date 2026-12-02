@@ -33,8 +33,9 @@ from noaimus.engine import (
     rank,
     turn_order,
 )
-from noaimus.env import Agent, Observation
+from noaimus.env import Agent, Explanation, Factor, Observation, Option
 from noaimus.env.strength import odds
+from noaimus.env.text import action_text, hand_text
 
 # What winning a lance is worth besides the bonuses of the hand: the stone of a
 # lance en paso or of punto, and what the betting usually adds.
@@ -161,6 +162,45 @@ class ExpertAgent(Agent):
                     return bluff
                 return action
 
+    def explain(self, observation: Observation) -> Explanation:
+        """The rule that decided, and the numbers it compared."""
+        p = self.parameters
+        match observation.phase:
+            case Phase.MUS:
+                held = _ranks(observation.hand, observation.kings)
+                worth = _worth(held, observation.kings, _tie_share(observation))
+                factor = Factor("worth of the hand, in stones", worth, threshold=p.cut)
+                if worth >= p.cut:
+                    summary = (
+                        f"Cuts the mus: the hand is worth {worth:.1f} stones against "
+                        f"two random hands, at least the {p.cut:.1f} it cuts with."
+                    )
+                    return Explanation(NoMus(), summary, (factor,))
+                summary = (
+                    f"Asks for mus: the hand is worth {worth:.1f} stones against two "
+                    f"random hands, less than the {p.cut:.1f} it cuts with."
+                )
+                return Explanation(Mus(), summary, (factor,))
+            case Phase.DISCARD:
+                return _explain_discard(observation)
+            case _:
+                action, summary, factors = _reasoned_bet(observation, p)
+                bluff = Envido(2)
+                if (
+                    action == Paso()
+                    and bluff in observation.legal_actions
+                    and self._bluffs(observation)
+                ):
+                    assert observation.lance is not None
+                    often = p.bluff(observation.lance)
+                    summary = (
+                        f"Bluffs: it would pass, but bets anyway in {often:.0%} of "
+                        f"such hands. {summary}"
+                    )
+                    rate = Factor("how often it bluffs here", often)
+                    return Explanation(bluff, summary, (*factors, rate))
+                return Explanation(action, summary, factors)
+
     def _bluffs(self, observation: Observation) -> bool:
         assert observation.lance is not None
         bluff = self.parameters.bluff(observation.lance)
@@ -225,34 +265,139 @@ def _discard(observation: Observation) -> Action:
     return max(observation.legal_actions, key=prospect)
 
 
+def _explain_discard(observation: Observation) -> Explanation:
+    """The discard that leaves the best hand on average, among all of them."""
+    hand, kings = frozenset(observation.hand), observation.kings
+    tie_share = _tie_share(observation)
+    options = []
+    for action in observation.legal_actions:
+        assert isinstance(action, Discard)
+        kept, thrown = _ranks(hand - action.cards, kings), _ranks(action.cards, kings)
+        worth = _prospect(kept, thrown, kings, tie_share)
+        options.append(Option(action, {"worth after the draw": worth}))
+    best = max(options, key=lambda o: o.scores["worth after the draw"])
+    assert isinstance(best.action, Discard)
+    worth = best.scores["worth after the draw"]
+    kept_cards = hand - best.action.cards
+    keeps = f"keeps {hand_text(kept_cards)}" if kept_cards else "keeps nothing"
+    summary = (
+        f"Throws {hand_text(best.action.cards)} and {keeps}: the hand it leaves is "
+        f"worth {worth:.1f} stones on average after the draw, the most of any "
+        f"discard."
+    )
+    factor = Factor("worth after the draw, in stones", worth)
+    return Explanation(best.action, summary, (factor,), tuple(options))
+
+
 def _bet(observation: Observation, p: ExpertParameters) -> Action:
+    return _reasoned_bet(observation, p)[0]
+
+
+def _reasoned_bet(
+    observation: Observation, p: ExpertParameters
+) -> tuple[Action, str, tuple[Factor, ...]]:
+    """The bet the expert makes, the rule that decided it, and its numbers."""
+    assert observation.lance is not None
+    lance = observation.lance.value
     seat, bet = observation.seat, observation.bet
     need, theirs = (
         observation.target - observation.scores[pair]
         for pair in (pair_of(seat), 1 - pair_of(seat))
     )
     chance = _chance(observation, p)
+    read = "" if bet is None else ", reading their bet as a sign of a good hand"
+    beating = f"a {chance:.0%} chance of beating them in {lance}{read}"
+    factors: tuple[Factor, ...]
     if bet is None:
-        if _winning(need, theirs, p) <= p.desperate and chance >= p.ordago:
-            return Ordago()
-        threshold = p.steal if _speaks_last(observation) else p.bet
-        return Envido(2) if chance >= threshold else Paso()
+        winning = _winning(need, theirs, p)
+        if winning <= p.desperate and chance >= p.ordago:
+            factors = (
+                Factor("chance of winning the game", winning, threshold=p.desperate),
+                Factor(f"chance of winning {lance}", chance, threshold=p.ordago),
+            )
+            summary = (
+                f"Goes órdago: as the score stands its pair has only a {winning:.0%} "
+                f"chance of winning the game, and it has {beating}."
+            )
+            return Ordago(), summary, factors
+        last = _speaks_last(observation)
+        threshold = p.steal if last else p.bet
+        factors = (Factor(f"chance of winning {lance}", chance, threshold=threshold),)
+        why = " as the last to speak" if last else ""
+        if chance >= threshold:
+            summary = (
+                f"Bets: it has {beating}, at least the {threshold:.0%} it bets "
+                f"with{why}."
+            )
+            return Envido(2), summary, factors
+        summary = (
+            f"Passes: it has {beating}, less than the {threshold:.0%} it bets "
+            f"with{why}."
+        )
+        return Paso(), summary, factors
     if theirs <= bet.standing:
-        # Declining hands them the game.
-        return Quiero()
+        summary = (
+            f"Accepts: declining would give them {bet.standing} stones, enough to "
+            f"win the game."
+        )
+        return Quiero(), summary, (Factor("stones they need", theirs),)
     if bet.ordago:
         declined = _winning(need, theirs - bet.standing, p)
-        return Quiero() if chance >= declined else NoQuiero()
+        factors = (Factor(f"chance of winning {lance}", chance, threshold=declined),)
+        if chance >= declined:
+            summary = (
+                f"Accepts the órdago: it has {beating}, no less than the "
+                f"{declined:.0%} chance of winning the game it keeps by declining."
+            )
+            return Quiero(), summary, factors
+        summary = (
+            f"Declines the órdago: it has {beating}, less than the {declined:.0%} "
+            f"chance of winning the game it keeps by declining."
+        )
+        return NoQuiero(), summary, factors
     raised = Envido(2)
     if (
         chance >= p.raise_
         and bet.stake < p.big_bet
         and raised in observation.legal_actions
     ):
-        return raised
+        factors = (
+            Factor(f"chance of winning {lance}", chance, threshold=p.raise_),
+            Factor("stones at stake", bet.stake, threshold=p.big_bet),
+        )
+        summary = (
+            f"Raises: it has {beating}, at least the {p.raise_:.0%} it raises with, "
+            f"and {bet.stake} stones at stake is less than the {p.big_bet:g} it "
+            f"stops raising at."
+        )
+        return raised, summary, factors
     # Accepting wins or loses the stake; declining loses what stood before.
     even = (bet.stake - bet.standing) / (2 * bet.stake)
-    return Quiero() if chance >= even + p.margin else NoQuiero()
+    needed = even + p.margin
+    factors = (
+        Factor(f"chance of winning {lance}", chance, threshold=needed),
+        Factor("stones at stake", bet.stake),
+        Factor("stones lost by declining", bet.standing),
+    )
+    stake = action_text(bet_action(bet))
+    if chance >= needed:
+        summary = (
+            f"Accepts {stake}: it has {beating}, at least the {needed:.0%} that "
+            f"makes risking {bet.stake} stones worth more than giving up "
+            f"{bet.standing}."
+        )
+        return Quiero(), summary, factors
+    summary = (
+        f"Declines {stake}: it has {beating}, less than the {needed:.0%} that "
+        f"would make risking {bet.stake} stones worth more than giving up "
+        f"{bet.standing}."
+    )
+    return NoQuiero(), summary, factors
+
+
+def bet_action(bet: Bet) -> Action:
+    """The bet as an action, to name it: an órdago or an envido of its stake."""
+    return Ordago() if bet.ordago else Envido(bet.stake)
 
 
 def _takes_part(observation: Observation, seat: int) -> bool:

@@ -10,12 +10,13 @@ from dataclasses import astuple
 
 from noaimus._core import RawPolicy, ismcts
 from noaimus.agents.cfr import CFRAgent
-from noaimus.agents.determinised import Objective
+from noaimus.agents.determinised import Objective, sampled_worlds, value_text
 from noaimus.agents.expert import ExpertAgent, ExpertParameters
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.core import decode, encode, position
 from noaimus.engine import Action
-from noaimus.env import Agent, Observation
+from noaimus.env import Agent, Explanation, Factor, Observation, Option
+from noaimus.env.text import action_text
 
 
 class ISMCTSAgent(Agent):
@@ -87,8 +88,69 @@ class ISMCTSAgent(Agent):
         return f"{type(self).__name__}({self.objective}, {budget}{model})"
 
     def act(self, observation: Observation) -> Action:
+        return self._search(observation)[0]
+
+    def explain(self, observation: Observation) -> Explanation:
+        """How often each action was tried at the root and how it did, and
+        some of the deals the search dealt."""
+        action, _, tried, key = self._search(observation)
+        played = action_text(action)
+        if not tried:
+            if key is None:
+                return Explanation(action, "Plays the only legal action.")
+            summary = (
+                f"Plays {played}, as the expert would: no deal of the hidden cards "
+                f"fits all it has seen, so it could not search."
+            )
+            return Explanation(action, summary)
+        assert key is not None
+        options = tuple(
+            Option(
+                decode(code),
+                {
+                    "visits": visits,
+                    "mean value": mean,
+                    "standard deviation": math.sqrt(variance),
+                },
+            )
+            for code, visits, mean, variance in tried
+        )
+        total = sum(t[1] for t in tried)
+        stats = {o.action: o.scores for o in options}
+        mine = stats.get(action, {"visits": 0, "mean value": 0.0})
+        most = max(options, key=lambda o: (o.scores["visits"], o.scores["mean value"]))
+        tries = f"in {mine['visits']:.0f} of {total} iterations"
+        value = value_text(mine["mean value"], self.objective)
+        if action == most.action:
+            summary = (
+                f"Plays {played}: it tried it most, {tries}, and it came to "
+                f"{value} on average."
+            )
+        else:
+            summary = (
+                f"Plays {played}, as the expert would: it tried "
+                f"{action_text(most.action)} most, but it came to "
+                f"{value_text(most.scores['mean value'], self.objective)} against "
+                f"{value} {tries}, not enough better to be sure."
+            )
+        factors = (
+            Factor("iterations", total),
+            Factor(f"visits of {played}", mine["visits"]),
+            Factor(f"mean value of {played}", mine["mean value"]),
+        )
+        worlds = sampled_worlds(
+            observation, key, self.rollout, self.slip, self.blueprint
+        )
+        return Explanation(action, summary, factors, options, worlds)
+
+    def _search(
+        self, observation: Observation
+    ) -> tuple[Action, Action, list[tuple[int, int, float, float]], list[int] | None]:
+        """The action, the expert's, what the search tried at its root, and its
+        key."""
         if len(observation.legal_actions) == 1:
-            return observation.legal_actions[0]
+            (only,) = observation.legal_actions
+            return only, only, [], None
         usual = self._usual.act(observation)
         key = [self._rng.getrandbits(32), self._rng.getrandbits(32)]
         try:
@@ -106,17 +168,17 @@ class ISMCTSAgent(Agent):
             )
         except ValueError:
             self.unsearched += 1
-            return usual
+            return usual, usual, [], key
         # The action tried most, the better on average if two were tried as often.
         code, visits, mean, variance = max(tried, key=lambda t: (t[1], t[2]))
         if self.confidence is None:
-            return decode(code)
+            return decode(code), usual, tried, key
         found = {t[0]: t for t in tried}.get(encode(usual))
         if found is None or code == found[0]:
-            return decode(code)
+            return decode(code), usual, tried, key
         _, usual_visits, usual_mean, usual_variance = found
         if min(visits, usual_visits) < 2:
-            return usual
+            return usual, usual, tried, key
         error = math.sqrt(variance / visits + usual_variance / usual_visits)
         better = mean - usual_mean > self.confidence * error
-        return decode(code) if better else usual
+        return (decode(code) if better else usual), usual, tried, key
