@@ -603,6 +603,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 /* Dashboard */
 
 body[data-mode="dashboard"] .layout,
+body[data-mode="dashboard"] #explain,
 body[data-mode="dashboard"] #controls { display: none; }
 body:not([data-mode="dashboard"]) #dashboard { display: none; }
 
@@ -700,6 +701,15 @@ body:not([data-mode="dashboard"]) #dashboard { display: none; }
 /* Diverging bars of the lances */
 .lance-table td { padding: 2px 6px; }
 .dbar { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Meters: a share from 0 to 1, as in the probes. */
+.meter { display: inline-flex; align-items: center; gap: 6px; }
+.meter svg { width: 60px; height: 14px; }
+.meter .track { fill: var(--viz-grid); }
+.meter .fill { fill: var(--viz-series); }
+.meter .num { min-width: 2.6em; font-size: 12px; }
+.probes td.num, .probes thead th.num { text-align: left; }
+.dcard .scroll + .scroll { margin-top: 12px; }
 .dbar svg { width: 64px; height: 22px; }
 .dbar .base { stroke: var(--viz-axis); stroke-width: 1; }
 .dbar .num { min-width: 3em; font-size: 12px; }
@@ -842,3 +852,61 @@ body:not([data-mode="dashboard"]) #dashboard { display: none; }
   .lance { min-width: 48px; padding: 3px 5px; }
   .announce strong { font-size: 34px; padding: 8px 28px; }
 }
+
+/* Explanation mode */
+
+.explain {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 20px 24px;
+}
+.explain-head { display: flex; gap: 16px; align-items: flex-end; }
+.explain-head h2 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 0 0 6px;
+}
+.explain-head label { display: flex; gap: 6px; align-items: center; font-size: 13px; margin-bottom: 4px; }
+.explain-head select {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+#explanation {
+  margin-top: 6px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#explanation .hint { padding: 0; margin: 0; }
+.suggest { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 15px; }
+.suggest .dot { align-self: center; }
+.suggest strong { font-size: 17px; }
+.suggest .actual { margin-left: auto; font-size: 13px; color: var(--muted); }
+.suggest .actual.differs { color: var(--danger); font-weight: 600; }
+.explain .muted { color: var(--muted); font-weight: 400; }
+.explain .small { font-size: 12px; margin: 4px 0 0; }
+.explain .summary { margin: 8px 0 12px; line-height: 1.45; }
+.explain-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px 24px;
+}
+.explain h3 { font-size: 13px; margin: 0 0 6px; }
+.xtable { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.xtable th, .xtable td { padding: 3px 8px; text-align: right; border-bottom: 1px solid var(--border); }
+.xtable th:first-child, .xtable td:first-child { text-align: left; }
+.xtable thead th { font-size: 11px; color: var(--muted); font-weight: 600; }
+.xtable tbody th { font-weight: 400; }
+.xtable tr.chosen { background: color-mix(in srgb, var(--gold) 22%, transparent); font-weight: 600; }
+.xtable .barcell { position: relative; width: 38%; min-width: 90px; }
+.xtable .barcell .axis { position: absolute; left: 50%; top: 3px; bottom: 3px; border-left: 1px solid var(--viz-axis); }
+.xtable .bar { position: absolute; top: 6px; bottom: 6px; border-radius: 2px; }
+.xtable .bar.pos { background: var(--viz-pos); }
+.xtable .bar.neg { background: var(--viz-neg); }
+.swaps { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }

@@ -1,0 +1,47 @@
+{
+  "decisions": 9509,
+  "games": 200,
+  "decisions scored": 2427,
+  "own strength in grande": {
+    "inputs": 0.9999999938746971,
+    "hidden layer 1": 0.9944375760602301,
+    "hidden layer 2": 0.9492348231695494,
+    "hidden layer 1, weights drawn anew": 0.989634324466358,
+    "hidden layer 2, weights drawn anew": 0.9618198954593866
+  },
+  "partner's strength in grande": {
+    "inputs": 0.13840572235318616,
+    "hidden layer 1": 0.07524465886047693,
+    "hidden layer 2": 0.04872512570906917,
+    "hidden layer 1, weights drawn anew": 0.07222290699162881,
+    "hidden layer 2, weights drawn anew": 0.046752471141150886
+  },
+  "partner's strength in chica": {
+    "inputs": 0.1186210733396934,
+    "hidden layer 1": 0.06851695210024711,
+    "hidden layer 2": 0.05839140430532952,
+    "hidden layer 1, weights drawn anew": 0.05970586012489232,
+    "hidden layer 2, weights drawn anew": 0.05511264783829428
+  },
+  "partner has pares": {
+    "inputs": 0.2101612842712699,
+    "hidden layer 1": 0.19442070407469492,
+    "hidden layer 2": 0.1569634868308949,
+    "hidden layer 1, weights drawn anew": 0.20055102440044792,
+    "hidden layer 2, weights drawn anew": 0.18991995753335755
+  },
+  "partner has juego": {
+    "inputs": 0.09653728537351136,
+    "hidden layer 1": 0.062056378748903906,
+    "hidden layer 2": 0.03719490482960319,
+    "hidden layer 1, weights drawn anew": 0.053980065065483696,
+    "hidden layer 2, weights drawn anew": 0.04163712497297434
+  },
+  "best opponent's strength in grande": {
+    "inputs": 0.32240978913714546,
+    "hidden layer 1": 0.28042902207774767,
+    "hidden layer 2": 0.2070396219970113,
+    "hidden layer 1, weights drawn anew": 0.25600291283491305,
+    "hidden layer 2, weights drawn anew": 0.20868710453595907
+  }
+}

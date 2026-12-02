@@ -4,14 +4,16 @@ See "Counterfactual regret minimisation" in docs/STRATEGIES.md.
 """
 
 import random
+from dataclasses import replace
 from pathlib import Path
 
 from noaimus._core import RawPolicy
 from noaimus.agents.expert import ExpertAgent, ExpertParameters
 from noaimus.agents.tuned import TUNED_EXPERT
 from noaimus.core import decode, position
-from noaimus.engine import Action
-from noaimus.env import Agent, Observation
+from noaimus.engine import Action, Phase
+from noaimus.env import Agent, Explanation, Observation, Option
+from noaimus.env.text import action_text
 
 _DATA = Path(__file__).parent / "data"
 
@@ -63,3 +65,41 @@ class CFRAgent(Agent):
                 return action
         self.decided["fallback"] += 1
         return self._fallback.act(observation)
+
+    def explain(self, observation: Observation) -> Explanation:
+        """The policy's odds at its information set, or the expert's reasons
+        where it plays as the expert."""
+        if len(observation.legal_actions) == 1:
+            (only,) = observation.legal_actions
+            return Explanation(only, "Plays the only legal action.")
+        key = [self._rng.getrandbits(32), self._rng.getrandbits(32)]
+        seen = position(observation)
+        code = self.policy.act(seen, key)
+        if code is not None:
+            action = decode(code)
+            if action in observation.legal_actions:
+                self.decided["policy"] += 1
+                odds = sorted(self.policy.strategy(seen) or [], key=lambda o: -o[1])
+                options = tuple(
+                    Option(decode(c), {"probability": p}) for c, p in odds if p > 0
+                )
+                chance = next(
+                    (o.scores["probability"] for o in options if o.action == action),
+                    0.0,
+                )
+                summary = (
+                    f"Plays {action_text(action)}, which its CFR policy plays "
+                    f"{chance:.0%} of the time where it stands: the policy mixes its "
+                    f"choices so that no one can read its hand from them."
+                )
+                return Explanation(action, summary, options=options)
+        self.decided["fallback"] += 1
+        fallback = self._fallback.explain(observation)
+        reason = (
+            "it throws its cards as the expert does"
+            if observation.phase is Phase.DISCARD
+            else "its policy never met this situation"
+        )
+        return replace(
+            fallback, summary=f"Plays as the expert, since {reason}. {fallback.summary}"
+        )

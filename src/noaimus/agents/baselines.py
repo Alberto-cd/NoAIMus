@@ -23,8 +23,9 @@ from noaimus.engine import (
     lance_key,
     rank,
 )
-from noaimus.env import Agent, Observation
+from noaimus.env import Agent, Explanation, Factor, Observation, Option
 from noaimus.env.strength import strength
+from noaimus.env.text import action_text, hand_text
 
 # From this many stones at stake, no raise is made, and accepting takes a hand
 # worth raising with.
@@ -119,15 +120,43 @@ class RandomAgent(Agent):
         actions = observation.legal_actions
         return self._rng.choices(actions, self._distribution(actions))[0]
 
+    def explain(self, observation: Observation) -> Explanation:
+        """The chance it gave each legal action; its cards play no part."""
+        actions = observation.legal_actions
+        weights = self._distribution(actions)
+        total = sum(weights)
+        action = self._rng.choices(actions, weights)[0]
+        options = tuple(
+            Option(a, {"probability": w / total})
+            for a, w in zip(actions, weights, strict=True)
+        )
+        chance = next(o.scores["probability"] for o in options if o.action == action)
+        summary = (
+            f"Chose {action_text(action)} at random, as it does one time in "
+            f"{1 / chance:.0f}: it never looks at its cards."
+        )
+        return Explanation(action, summary, options=options)
+
 
 class PassiveAgent(Agent):
     """Never bets and accepts nothing; it keeps the cards it is dealt."""
 
     def act(self, observation: Observation) -> Action:
-        for action in (Paso(), NoQuiero()):
+        for action in (Paso(), NoQuiero(), NoMus()):
             if action in observation.legal_actions:
                 return action
-        return NoMus()
+        # It never asks for mus, so it discards only if someone else's game is
+        # being explained: the fewest cards it can, the first of them.
+        return observation.legal_actions[0]
+
+    def explain(self, observation: Observation) -> Explanation:
+        action = self.act(observation)
+        summary = {
+            Paso(): "Passes, as it always does.",
+            NoQuiero(): "Declines, as it always does.",
+            NoMus(): "Cuts the mus, to keep the cards it was dealt.",
+        }.get(action, "Throws as few cards as it can.")
+        return Explanation(action, summary)
 
 
 class HandStrengthAgent(Agent):
@@ -157,6 +186,32 @@ class HandStrengthAgent(Agent):
             case _:
                 return _bet(observation, self.thresholds)
 
+    def explain(self, observation: Observation) -> Explanation:
+        """The threshold its hand's strength was compared with."""
+        t = self.thresholds
+        match observation.phase:
+            case Phase.MUS:
+                strong = _strong_lances(observation, t.strong)
+                factor = Factor("lances it is strong in", strong, threshold=2)
+                if strong >= 2:
+                    summary = (
+                        f"Cuts the mus: its hand beats {t.strong:.0%} of hands in "
+                        f"{strong} lances, and it cuts with two."
+                    )
+                    return Explanation(NoMus(), summary, (factor,))
+                summary = (
+                    f"Asks for mus: its hand beats {t.strong:.0%} of hands in only "
+                    f"{strong} of the lances, and it cuts with two."
+                )
+                return Explanation(Mus(), summary, (factor,))
+            case Phase.DISCARD:
+                thrown = _discard(observation)
+                summary = f"Throws {hand_text(thrown.cards)}: it keeps only kings."
+                return Explanation(thrown, summary)
+            case _:
+                action, summary, factor = _reasoned_bet(observation, t)
+                return Explanation(action, summary, (factor,))
+
 
 def _strong_lances(observation: Observation, threshold: float) -> int:
     hand, kings = observation.hand, observation.kings
@@ -181,15 +236,38 @@ def _discard(observation: Observation) -> Discard:
 
 
 def _bet(observation: Observation, thresholds: Thresholds) -> Action:
+    return _reasoned_bet(observation, thresholds)[0]
+
+
+def _reasoned_bet(
+    observation: Observation, thresholds: Thresholds
+) -> tuple[Action, str, Factor]:
+    """The bet, the sentence that says why, and the threshold it compared."""
     assert observation.lance is not None
+    lance = observation.lance.value
     held = strength(observation.hand, observation.lance, observation.kings)
     bet = observation.bet
+    beats = f"its hand beats {held:.0%} of hands in {lance}"
+    action: Action
     if bet is None:
-        return Envido(2) if held >= thresholds.bet else Paso()
-    if bet.ordago:
-        return Quiero() if held >= thresholds.accept_ordago else NoQuiero()
-    if bet.stake >= _BIG_BET:
-        return Quiero() if held >= thresholds.raise_ else NoQuiero()
-    if held >= thresholds.raise_:
-        return Envido(2)
-    return Quiero() if held >= thresholds.accept else NoQuiero()
+        threshold, word = thresholds.bet, "bets"
+        action = Envido(2) if held >= threshold else Paso()
+    elif bet.ordago:
+        threshold, word = thresholds.accept_ordago, "accepts an órdago"
+        action = Quiero() if held >= threshold else NoQuiero()
+    elif bet.stake >= _BIG_BET:
+        threshold, word = thresholds.raise_, f"accepts a bet of {_BIG_BET} or more"
+        action = Quiero() if held >= threshold else NoQuiero()
+    elif held >= thresholds.raise_:
+        threshold, word = thresholds.raise_, "raises"
+        action = Envido(2)
+    else:
+        threshold, word = thresholds.accept, "accepts"
+        action = Quiero() if held >= threshold else NoQuiero()
+    above = held >= threshold
+    compared = "at least" if above else "less than"
+    verb = {Paso(): "Passes", Quiero(): "Accepts", NoQuiero(): "Declines"}.get(
+        action, "Raises" if bet is not None else "Bets"
+    )
+    summary = f"{verb}: {beats}, {compared} the {threshold:.0%} it {word} with."
+    return action, summary, Factor(f"strength in {lance}", held, threshold=threshold)

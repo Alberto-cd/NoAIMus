@@ -1,4 +1,5 @@
-"""The dashboard: run logs and saved tournaments, as the page draws them.
+"""The dashboard: run logs, saved tournaments and the checks of the
+explanations, as the page draws them.
 
 The metrics are computed here, with the same code as the tables of `noaimus
 report`, so the page and the terminal always agree. The page only draws them.
@@ -115,6 +116,15 @@ class Library:
         stamp = _stamp(self._path(name, "run"))
         return f"{stamp.modified}-{stamp.size}"
 
+    def check(self, name: str) -> dict[str, Any]:
+        """The results of a check of the explanations, as `check_view` gives them."""
+        path = self._path(name, "check")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return check_view(name, data)
+        except (KeyError, TypeError, ValueError) as error:
+            raise FileError(f"{name} is not a check that can be read") from error
+
     def tournament(self, name: str) -> Tournament:
         path = self._path(name, "tournament")
         try:
@@ -130,7 +140,8 @@ class Library:
         return self.root / name
 
     def _kind(self, path: Path, stamp: _Stamp) -> str | None:
-        """Whether the file is a run log, a tournament, or neither."""
+        """Whether the file is a run log, a tournament, a check of the
+        explanations, or none of them."""
         cached = self._kinds.get(path)
         if cached is not None and cached[0] == stamp:
             return cached[1]
@@ -142,11 +153,54 @@ class Library:
                     kind = "run" if first.get("type") == "run" else None
                 else:
                     data = json.load(file)
-                    kind = "tournament" if "pairings" in data else None
+                    if "pairings" in data:
+                        kind = "tournament"
+                    elif check_kind(data) is not None:
+                        kind = "check"
         except (OSError, UnicodeDecodeError, ValueError, AttributeError, TypeError):
             pass
         self._kinds[path] = (stamp, kind)
         return kind
+
+
+def check_kind(data: object) -> str | None:
+    """Which check of the explanations a file holds the results of, as
+    `python -m noaimus.runner.checks` and `noaimus.runner.probes` save them:
+    "faithfulness", "robustness", "seeds" or "probes"; None for any other."""
+    if not isinstance(data, dict) or "decisions" not in data:
+        return None
+    if "networks" in data:
+        return "seeds"
+    if "decisions scored" in data:
+        return "probes"
+    if "shapley, seed 0 against seed 1" in data:
+        return "robustness"
+    method = data.get("integrated gradients")
+    if isinstance(method, dict) and "rank correlation with all randomised" in method:
+        return "faithfulness"
+    return None
+
+
+def check_view(name: str, data: dict[str, Any]) -> dict[str, Any]:
+    """The results of a check, with every summary over decisions given as an
+    estimate: its mean as the value, and the 10th and 90th percentiles."""
+    check = check_kind(data)
+    if check is None:
+        raise ValueError(f"{name} holds no check of the explanations")
+    return {"kind": "check", "check": check, "name": name, "results": _estimates(data)}
+
+
+def _estimates(data: Any) -> Any:
+    if isinstance(data, dict):
+        if {"mean", "low", "high", "count"} <= data.keys():
+            return {
+                "value": data["mean"],
+                "low": data["low"],
+                "high": data["high"],
+                "count": data["count"],
+            }
+        return {key: _estimates(value) for key, value in data.items()}
+    return data
 
 
 def run_view(run: Run) -> dict[str, Any]:

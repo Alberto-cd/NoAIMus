@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 
 from noaimus.engine import Action
+from noaimus.env.explanation import Explanation
 from noaimus.env.observation import HandSummary, Observation
 
 
@@ -24,6 +25,14 @@ class Agent(ABC):
     @abstractmethod
     def act(self, observation: Observation) -> Action:
         """Choose one of `observation.legal_actions`."""
+
+    def explain(self, observation: Observation) -> Explanation:
+        """Choose one of `observation.legal_actions`, and say why.
+
+        It counts as a decision as `act` does: an agent that draws its choices
+        at random draws the same way. Agents that can say why override it.
+        """
+        return Explanation(self.act(observation), "It gives no reasons.")
 
     def hand_ended(self, summary: HandSummary) -> None:  # noqa: B027
         """Called after every hand, with what was shown and scored.

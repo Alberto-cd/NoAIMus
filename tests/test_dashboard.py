@@ -325,3 +325,29 @@ def test_a_page_following_a_run_is_told_when_nothing_changed(runs: Path) -> None
     _, fresh = get(app, f"/api/run?file=tuning.jsonl&since={version}")
     assert fresh["version"] != version
     assert fresh["steps"] == 9
+
+
+CHECKS = Path(__file__).parents[1] / "runs" / "explanations"
+
+
+def test_the_checks_of_the_explanations_are_listed_and_shown(tmp_path: Path) -> None:
+    (tmp_path / "explanations").mkdir()
+    for name in ("faithfulness", "robustness", "seeds", "probes"):
+        text = (CHECKS / f"{name}.json").read_text(encoding="utf-8")
+        (tmp_path / "explanations" / f"{name}.json").write_text(text, encoding="utf-8")
+    (tmp_path / "other.json").write_text('{"decisions": 3}', encoding="utf-8")
+    files = {f["name"]: f["kind"] for f in Library(tmp_path).files()}
+    assert files == {
+        f"explanations/{name}.json": "check"
+        for name in ("faithfulness", "robustness", "seeds", "probes")
+    }
+    app = App(tmp_path)
+    for name in ("faithfulness", "robustness", "seeds", "probes"):
+        status, view = get(app, f"/api/check?file=explanations%2F{name}.json")
+        assert status == 200
+        assert view["kind"] == "check" and view["check"] == name
+    _, seeds = get(app, "/api/check?file=explanations%2Fseeds.json")
+    correlation = seeds["results"]["shapley"]["rank correlation"]
+    assert set(correlation) == {"value", "low", "high", "count"}
+    assert correlation["low"] <= correlation["value"] <= correlation["high"]
+    assert get(app, "/api/check?file=other.json")[0] == 404

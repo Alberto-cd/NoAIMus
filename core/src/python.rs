@@ -14,9 +14,9 @@ use crate::expert::{Expert, PARAMETERS, Params};
 use crate::game::{Action, Config, Game};
 use crate::hands::LANCES;
 use crate::mt::Mt;
-use crate::search::{Objective, evaluate};
+use crate::search::{Objective, evaluate, sample};
 use crate::table::win_table;
-use crate::world::{Position, Seen};
+use crate::world::{Model, Position, Seen};
 
 fn encode(action: Action) -> u64 {
     action.code()
@@ -347,6 +347,54 @@ fn search(
     .map_err(PyValueError::new_err)
 }
 
+/// `count` worlds dealt from the position as the searches deal them, each as the
+/// four hands by seat, as card indices: the seat's own, and the others' dealt at
+/// random from the cards it has not seen. With `slip`, the deals are weighed by
+/// how well they explain the others' moves, as `search::sample` describes.
+#[pyfunction]
+#[pyo3(signature = (position, parameters, count, seed_key, slip=None, blueprint=None))]
+fn deal_worlds(
+    py: Python<'_>,
+    position: &RawPosition,
+    parameters: [f64; PARAMETERS],
+    count: usize,
+    seed_key: Vec<u32>,
+    slip: Option<f64>,
+    blueprint: Option<PyRef<'_, RawPolicy>>,
+) -> PyResult<Vec<Vec<Vec<u8>>>> {
+    if slip.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
+        return Err(PyValueError::new_err("the slip is a probability"));
+    }
+    let params = Params::from_values(&parameters);
+    let policy = blueprint.as_ref().map(|b| &b.policy);
+    let position = &position.position;
+    py.detach(|| -> Result<Vec<Vec<Vec<u8>>>, String> {
+        let blueprint = match policy {
+            Some(policy) => Blueprint::Cfr {
+                policy,
+                fallback: &params,
+            },
+            None => Blueprint::Expert(&params),
+        };
+        let model = slip.map(|slip| Model { blueprint, slip });
+        let layout = position.layout()?;
+        let mut rng = Mt::from_key(&seed_key);
+        let worlds = sample(position, &layout, model.as_ref(), count, &mut rng)?;
+        Ok(worlds
+            .iter()
+            .map(|world| {
+                world
+                    .game
+                    .hands
+                    .iter()
+                    .map(|hand| hand.as_slice().to_vec())
+                    .collect()
+            })
+            .collect())
+    })
+    .map_err(PyValueError::new_err)
+}
+
 /// Each action tried at the root, as (code, visits, mean, variance); the
 /// iterations run; and those dropped.
 type SearchedRoot = (Vec<(u64, u32, f64, f64)>, usize, usize);
@@ -605,6 +653,19 @@ impl RawPolicy {
         let action = crate::cfr::decide(&self.policy, &game, &moves, mus_rounds, &mut rng);
         Ok(action.map(Action::code))
     }
+
+    /// The policy's chance of each choice open to the seat whose position this
+    /// is, as (code, probability); None where `act` would give None.
+    fn strategy(&self, position: &RawPosition) -> PyResult<Option<Vec<(u64, f64)>>> {
+        let (game, moves, mus_rounds) = position.position.table().map_err(PyValueError::new_err)?;
+        let found = crate::cfr::strategy(&self.policy, &game, &moves, mus_rounds);
+        Ok(found.map(|choices| {
+            choices
+                .into_iter()
+                .map(|(action, chance)| (action.code(), chance))
+                .collect()
+        }))
+    }
 }
 
 /// Play `games` games of uniformly random legal actions, for timing the engine.
@@ -640,6 +701,7 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<RawExpert>()?;
     module.add_class::<RawPosition>()?;
     module.add_function(wrap_pyfunction!(search, module)?)?;
+    module.add_function(wrap_pyfunction!(deal_worlds, module)?)?;
     module.add_function(wrap_pyfunction!(ismcts, module)?)?;
     module.add_function(wrap_pyfunction!(win_chance, module)?)?;
     module.add_class::<RawCfr>()?;

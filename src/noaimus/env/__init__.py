@@ -12,6 +12,7 @@ from noaimus.env.encoding import (
     ordered_hand,
 )
 from noaimus.env.environment import Environment
+from noaimus.env.explanation import Counterfactual, Explanation, Factor, Option
 from noaimus.env.observation import (
     Discarded,
     HandSummary,
@@ -25,11 +26,15 @@ __all__ = [
     "ACTIONS",
     "FEATURES",
     "Agent",
+    "Counterfactual",
     "Discarded",
     "Environment",
+    "Explanation",
+    "Factor",
     "HandSummary",
     "Move",
     "Observation",
+    "Option",
     "PublicAction",
     "action_at",
     "action_index",

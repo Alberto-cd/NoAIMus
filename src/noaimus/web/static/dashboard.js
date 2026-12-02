@@ -1,6 +1,7 @@
 "use strict";
 
-// The dashboard: run logs and saved tournaments. The server computes every
+// The dashboard: run logs, saved tournaments and the checks of the
+// explanations. The server computes every
 // number (see dashboard.py); this file only draws them. It shares $, esc, api
 // and guarded with app.js.
 
@@ -11,6 +12,7 @@ const dash = {
   run: null, // the run shown, if the file is a run log
   checkpoint: null, // the checkpoint whose evaluation is shown
   tournament: null, // the tournament shown: a saved one, or an evaluation
+  check: null, // the check of the explanations shown, if the file is one
   axis: "step", // what the training charts are drawn against: "step" or "seconds"
   pinned: false, // whether the person chose the checkpoint, or it follows the latest
   compared: new Map(), // the other runs drawn with this one: name -> {run, slot}
@@ -813,6 +815,170 @@ async function selectCheckpoint(checkpoint) {
   $("#dash-picker").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+// The checks of the explanations
+
+// Where docs/STRATEGIES.md tells of each check.
+const CHECK_DOCS = {
+  faithfulness: "Checking the explanations",
+  robustness: "Checking the explanations",
+  seeds: "Checking the explanations",
+  probes: "Probes",
+};
+const CHECK_TITLES = {
+  faithfulness: "Faithfulness: the explanations follow the network",
+  robustness: "Robustness: the explanations ignore what should not matter",
+  seeds: "Across networks trained alike",
+  probes: "Probes: what the hidden layers know",
+};
+const METHODS = { "integrated gradients": "Integrated gradients", shapley: "Shapley values" };
+const CORRELATION = [-1, 1];
+const SHARE = [0, 1];
+const twoPlaces = (v) => v.toFixed(2);
+const share = (v) => pct(v, 0);
+
+// An estimate shown as its value alone, with no interval.
+function only(estimate) {
+  return { ...estimate, low: estimate.value, high: estimate.value };
+}
+
+// A table of interval strips on one axis: [label, estimate] rows.
+function stripTable(head, rows, domain, format, reference) {
+  const body = rows.map(([label, estimate]) => `<tr>
+      <th scope="row" class="team">${esc(label)}</th>
+      <td class="num">${format(estimate.value)}</td>
+      <td class="chart">${strip(estimate, domain, format, label, reference)}</td>
+    </tr>`).join("");
+  return `<div class="scroll"><table class="ranking">
+    <thead><tr><th class="team">${esc(head)}</th><th class="num">Mean</th>
+      <th class="chart">${stripAxis(domain, format)}</th></tr></thead>
+    <tbody>${body}</tbody>
+  </table></div>`;
+}
+
+// A bar from 0 to 1 beside its value, for a share of what can be read.
+const METER = { width: 60, height: 14 };
+
+function meter(value, label) {
+  const shown = Math.max(0, Math.min(1, value));
+  const length = shown * METER.width;
+  const r = Math.min(3, length / 2);
+  const text = value.toFixed(2);
+  return `<span class="meter" ${tipAttrs(`R² ${text}`, label)}>
+    <svg viewBox="0 0 ${METER.width} ${METER.height}" aria-hidden="true">
+      <rect class="track" x="0" y="0" width="${METER.width}" height="${METER.height}" rx="3"/>
+      ${length > 0 ? `<rect class="fill" x="0" y="0" width="${length}" height="${METER.height}" rx="${r}"/>` : ""}
+    </svg>
+    <span class="num">${text}</span>
+  </span>`;
+}
+
+function checkHtml(view) {
+  const r = view.results;
+  const draw = { faithfulness: faithfulnessHtml, robustness: robustnessHtml, seeds: seedsHtml, probes: probesHtml };
+  const reading = view.check === "probes" ? ""
+    : " The dot is the mean over the decisions, the line runs from the 10th to the 90th percentile.";
+  return `
+    <section class="dcard run">
+      <h2>${esc(CHECK_TITLES[view.check])}</h2>
+      <p class="lede">${r.decisions.toLocaleString()} decisions of the network, from <code>${esc(view.name)}</code>.${reading} See “${CHECK_DOCS[view.check]}” in docs/STRATEGIES.md.</p>
+    </section>
+    ${draw[view.check](r)}`;
+}
+
+// A card for each attribution method that has results.
+function byMethod(r, card) {
+  return `<div class="dash-grid">${Object.entries(METHODS)
+    .filter(([key]) => r[key])
+    .map(([key, name]) => card(r[key], name)).join("")}</div>`;
+}
+
+function faithfulnessHtml(r) {
+  const scrambled = byMethod(r, (m, name) => chartCard(name, "",
+    stripTable("Weights drawn anew", [
+      ["Only the heads", m["rank correlation with heads randomised"]],
+      ["All of them", m["rank correlation with all randomised"]],
+    ], CORRELATION, twoPlaces, 0)));
+  const deleting = byMethod(r, (m, name) => {
+    const top = m["change in log-odds deleting the top features"];
+    const drawn = m["change in log-odds deleting random features"];
+    const rows = Object.keys(top).flatMap((k) => [
+      [`Top ${k}`, top[k]],
+      [`${k} at random`, drawn[k]],
+    ]);
+    const domain = stripDomain(rows.map(([, e]) => e));
+    return chartCard(name, "",
+      stripTable("Features taken away", rows, [Math.min(0, domain[0]), domain[1]], twoPlaces));
+  });
+  return `
+    <h3 class="group">The weights drawn anew</h3>
+    <p class="note">The rank correlation of the trained network's attributions with those of the same network with some of its weights drawn at random. Near 1, the explanation would not depend on what the network learned; near 0, it does.</p>
+    ${scrambled}
+    <h3 class="group">The most credited features taken away</h3>
+    <p class="note">How far the log-odds of the chosen action move when features are set to their typical value: the ones the explanation credits most, against as many drawn at random. A faithful explanation names features that move it more.</p>
+    ${deleting}`;
+}
+
+function robustnessHtml(r) {
+  const rows = Object.entries(METHODS).filter(([key]) => r[key]).map(([key, name]) => {
+    const m = r[key];
+    return `<tr>
+      <th scope="row" class="team">${esc(name)}</th>
+      <td class="num">${m["largest change with the suits moved"]}</td>
+      <td class="num">${m["largest change with a card of the same rank"]}</td>
+      <td class="num muted">${m["decisions with a card of the same rank to swap"].toLocaleString()}</td>
+    </tr>`;
+  }).join("");
+  const unchanged = chartCard("Changes that should not matter",
+    "The largest change to any attribution when every suit is moved round, and when a rey is swapped for a 3 or an as for a 2 in 8 reyes. 0 means none changed at all.",
+    `<div class="scroll"><table class="ranking">
+      <thead><tr><th class="team">Method</th><th class="num">Suits moved</th>
+        <th class="num">Same rank swapped</th><th class="num">Decisions with a swap</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`);
+  const seeds = r["shapley, seed 0 against seed 1"];
+  const methods = r["shapley against integrated gradients"];
+  const agree = chartCard("Seeds and methods agree",
+    "How alike two explanations of the same decision are: Shapley values sampled from two seeds, and the two methods. A rank correlation of 1 orders every feature alike.",
+    stripTable("Rank correlation", [
+      ["Shapley, seed 0 against seed 1", seeds["rank correlation"]],
+      ["Shapley against integrated gradients", methods["rank correlation"]],
+    ], CORRELATION, twoPlaces, 0)
+    + stripTable("Share of the top 5 in common", [
+      ["Shapley, seed 0 against seed 1", seeds["share of the top 5 in common"]],
+    ], SHARE, share));
+  return `<div class="dash-grid">${unchanged}${agree}</div>`;
+}
+
+function seedsHtml(r) {
+  const cards = byMethod(r, (m, name) => chartCard(name, "",
+    stripTable("Rank correlation", [["With the first network", m["rank correlation"]]], CORRELATION, twoPlaces, 0)
+    + stripTable("Share", [
+      ["Of the top 5 in common", m["share of the top 5 in common"]],
+      // Each decision is chosen alike or not, so only the share means anything.
+      ["Of decisions chosen alike", only(m["share of decisions where they choose alike"])],
+    ], SHARE, share)));
+  return `<p class="note">${r.networks} networks trained with the same recipe and different seeds explain the same decisions, each for the action the first network likes most; the others are compared with it. For scale, a network with its weights drawn at random agrees about 0, and two seeds of the Shapley sampling about 0.93 (see the robustness check).</p>
+    ${cards}`;
+}
+
+function probesHtml(r) {
+  const concepts = Object.keys(r).filter((key) => r[key] && typeof r[key] === "object");
+  const layers = concepts.length ? Object.keys(r[concepts[0]]) : [];
+  const head = layers.map((layer) =>
+    `<th class="num">${esc(layer.replace(", weights drawn anew", " (random)"))}</th>`).join("");
+  const rows = concepts.map((concept) => `<tr>
+      <th scope="row" class="team">${esc(concept)}</th>
+      ${layers.map((layer) => `<td class="num">${meter(r[concept][layer], `${concept}, ${layer}`)}</td>`).join("")}
+    </tr>`).join("");
+  const fitted = r.decisions - r["decisions scored"];
+  return chartCard("How well each concept is read from each layer",
+    `R² of a ridge regression fitted on ${fitted.toLocaleString()} decisions of ${r.games} games and scored on the other ${r["decisions scored"].toLocaleString()}: 1 reads it exactly, 0 no better than its mean. A layer that reads a concept better than the inputs works it out; the layers of a network with its weights drawn at random show what any such layer would keep.`,
+    `<div class="scroll"><table class="ranking probes">
+      <thead><tr><th class="team">Concept</th>${head}</tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`, true);
+}
+
 // Drawing and loading
 
 function renderDashboard() {
@@ -822,11 +988,13 @@ function renderDashboard() {
   if (dash.run) {
     root.innerHTML = runHtml(dash.run);
     if (dash.tournament) $("#dash-evaluation").innerHTML = evaluationHtml(dash.tournament);
+  } else if (dash.check) {
+    root.innerHTML = checkHtml(dash.check);
   } else if (dash.tournament) {
     root.innerHTML = tournamentHtml(dash.tournament, dash.file || "Tournament");
   } else {
     root.innerHTML = `<p class="welcome">${dash.files.length
-      ? "Choose a run or a tournament."
+      ? "Choose a run, a tournament or a check of the explanations."
       : "There are no run logs or saved tournaments yet. Log a run with <code>noaimus tune</code> or save one with <code>noaimus tournament --save</code>, in the runs directory, or open a tournament file above."}</p>`;
   }
 }
@@ -840,7 +1008,8 @@ function fillFiles() {
       `<option value="${esc(f.name)}" ${f.name === dash.file ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</optgroup>`;
   };
   select.innerHTML = `<option value="">${dash.files.length ? "Choose…" : "Nothing found"}</option>`
-    + group("run", "Runs") + group("tournament", "Tournaments");
+    + group("run", "Runs") + group("tournament", "Tournaments")
+    + group("check", "Explanation checks");
   if (!dash.files.some((f) => f.name === dash.file)) select.value = "";
   $("#dash-hint").textContent = dash.root ? `From ${dash.root}` : "";
 }
@@ -868,6 +1037,7 @@ async function openFile(name) {
   stopFollowing();
   dash.run = null;
   dash.tournament = null;
+  dash.check = null;
   dash.pinned = false;
   dash.changedAt = null;
   dash.compared.clear();
@@ -878,6 +1048,8 @@ async function openFile(name) {
   const query = `file=${encodeURIComponent(name)}`;
   if (file.kind === "tournament") {
     dash.tournament = await api(`/api/tournament?${query}`);
+  } else if (file.kind === "check") {
+    dash.check = await api(`/api/check?${query}`);
   } else {
     dash.run = await api(`/api/run?${query}`);
     const last = dash.run.evaluations.at(-1);

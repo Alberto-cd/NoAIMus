@@ -18,14 +18,19 @@ Everything is JSON over a handful of routes, all answered by `App.handle`:
                           a game of that evaluation, played again to be replayed
     GET  /api/tournament?file=<name>
                           a saved tournament
+    GET  /api/check?file=<name>
+                          the results of a check of the explanations
     POST /api/tournament  the same, for a tournament sent by the page
     POST /api/watch       play a game between agents and return all of it
     POST /api/replay      tell a saved game record
     POST /api/play        start a game against agents
     POST /api/play/<id>   take the person's action, and let the agents answer
+    POST /api/explain     what an agent would do in a position, and why: of a
+                          game record after some of its moves, or of a game
+                          being played when it is the person's turn
 
-Run logs and tournaments are found in the directory the app is given, and in
-the directories below it; see `dashboard.py`.
+Run logs, tournaments and the checks of the explanations are found in the
+directory the app is given, and in the directories below it; see `dashboard.py`.
 
 A watched or replayed game is sent whole, as frames (see `table.py`), so the page
 can step through it in either direction. A game being played is sent as it goes:
@@ -62,6 +67,7 @@ from noaimus.web.dashboard import (
     evaluation_view,
     tournament_view,
 )
+from noaimus.web.explain import ATTRIBUTIONS, explain_position, position_in
 from noaimus.web.table import Table
 
 # Games being played, oldest first. The oldest are dropped past this many.
@@ -81,6 +87,7 @@ _DASHBOARD = {
     "/api/run/evaluation",
     "/api/run/game",
     "/api/tournament",
+    "/api/check",
 }
 
 type Response = tuple[int, str, bytes]
@@ -240,6 +247,8 @@ class App:
             return evaluation_view(library.run(name), _query(query, "checkpoint"))
         if path == "/api/tournament":
             return tournament_view(library.tournament(name))
+        if path == "/api/check":
+            return library.check(name)
         raise NotFoundError(path)
 
     def _post(self, path: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -257,7 +266,34 @@ class App:
             return tournament_view(tournament)
         if path.startswith("/api/play/"):
             return self._act(path.removeprefix("/api/play/"), data)
+        if path == "/api/explain":
+            return self._explain(data)
         raise NotFoundError(path)
+
+    def _explain(self, data: dict[str, Any]) -> dict[str, Any]:
+        name = _agent(data, "agent")
+        attribution = str(data.get("attribution", "integrated gradients"))
+        if attribution not in ATTRIBUTIONS:
+            raise RequestError("attribution is 'integrated gradients' or 'shapley'")
+        if "game" in data:
+            # A game being played is explained only from the person's seat, at
+            # the person's turn: the others' cards stay hidden.
+            with self._lock:
+                game = self._games.get(str(data["game"]))
+                if game is None:
+                    raise NotFoundError(str(data["game"]))
+                environment = game.table.environment
+                if environment.current_player != 0:
+                    raise RequestError("only your own turn is explained")
+                return explain_position(name, environment, game.seed, attribution)
+        try:
+            record = from_json(json.dumps(data["record"]))
+            environment = position_in(record, int(data["moves"]))
+        except (KeyError, TypeError, ValueError) as error:
+            raise RequestError("that is not a position of a game record") from error
+        if environment.current_player is None:
+            raise RequestError("the game is over, so there is no decision to explain")
+        return explain_position(name, environment, record.seed, attribution)
 
     def _watch(self, data: dict[str, Any]) -> dict[str, Any]:
         first, second = _agent(data, "first"), _agent(data, "second")
