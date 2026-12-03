@@ -20,6 +20,10 @@
   --viz-pos: #2a78d6;
   --viz-neg: #e34948;
   --viz-mid: #f0efec;
+  /* Attributions follow SHAP's colours, red towards the move and blue away from it,
+     since a feature that pushes away is not bad, unlike a loss in the heatmap. */
+  --viz-attr-pos: var(--viz-neg);
+  --viz-attr-neg: var(--viz-pos);
   --viz-grid: #e1e0d9;
   --viz-axis: #c3c2b7;
   /* Categorical series, in a fixed order: the nth entity takes the nth colour. */
@@ -906,9 +910,10 @@ body:not([data-mode="dashboard"]) #dashboard { display: none; }
 .xtable tr.chosen { background: color-mix(in srgb, var(--gold) 22%, transparent); font-weight: 600; }
 .xtable .barcell { position: relative; width: 38%; min-width: 90px; }
 .xtable .barcell .axis { position: absolute; left: 50%; top: 3px; bottom: 3px; border-left: 1px solid var(--viz-axis); }
-.xtable .bar { position: absolute; top: 6px; bottom: 6px; border-radius: 2px; }
-.xtable .bar.pos { background: var(--viz-pos); }
-.xtable .bar.neg { background: var(--viz-neg); }
+/* Not .bar, which is the page's header and would lend these its padding and border */
+.xtable .xbar { position: absolute; top: 6px; bottom: 6px; border-radius: 2px; }
+.xtable .xbar.pos { background: var(--viz-attr-pos); }
+.xtable .xbar.neg { background: var(--viz-attr-neg); }
 .swaps { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
 
 /* The dashboard's sections, summary tiles and verdicts. */

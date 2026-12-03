@@ -712,8 +712,8 @@ function factorsHtml(x) {
     const w = f.weight || 0;
     const width = (50 * Math.abs(w)) / most;
     const bar = w >= 0
-      ? `<span class="bar pos" style="left:50%;width:${width}%"></span>`
-      : `<span class="bar neg" style="left:${50 - width}%;width:${width}%"></span>`;
+      ? `<span class="xbar pos" style="left:50%;width:${width}%"></span>`
+      : `<span class="xbar neg" style="left:${50 - width}%;width:${width}%"></span>`;
     return `<tr><th scope="row">${esc(f.name)}</th><td>${number(f.value)}</td>
       <td class="barcell"><span class="axis"></span>${bar}</td><td>${w >= 0 ? "+" : ""}${w.toFixed(2)}</td></tr>`;
   }).join("");
