@@ -9,7 +9,9 @@ Run from the repository: uv run python report/scripts/global_shap.py
 Writes report/data/*.dat for pgfplots.
 """
 
+import os
 import random
+import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -18,6 +20,7 @@ import torch
 
 from noaimus.agents import AGENTS, TUNED_EXPERT, ExpertAgent, NeuralAgent
 from noaimus.agents.attribution import shapley
+from noaimus.agents.neural import Network
 from noaimus.engine import GameConfig
 from noaimus.env import ACTIONS, FEATURES, Environment, encode, legal_mask
 from noaimus.runner.checks import chosen, decisions
@@ -72,6 +75,10 @@ def global_importance() -> None:
 def facing_bets(games: int = 200, seed: int = 1) -> None:
     """Decisions where quiero is legal, played by ppo-v2 against tuned experts."""
     networks = {name: AGENTS[name](0).network for name in ("ppo-v1", "ppo-v2")}
+    # ppo-v3 is not checked in yet: from its checkpoint, if it is there.
+    v3 = Path(os.environ.get("PPO_V3", "runs/ppo-v3-1000000.pt"))
+    if v3.exists():
+        networks["ppo-v3"] = Network.load(v3)
     rng = random.Random(seed)
     seen = []
     for game in range(games):
@@ -137,6 +144,10 @@ def facing_bets(games: int = 200, seed: int = 1) -> None:
 def fold_curves(games: int = 200, seed: int = 1) -> None:
     """P(no quiero) by strength in the lance, same decisions as facing_bets."""
     networks = {name: AGENTS[name](0).network for name in ("ppo-v1", "ppo-v2")}
+    # ppo-v3 is not checked in yet: from its checkpoint, if it is there.
+    v3 = Path(os.environ.get("PPO_V3", "runs/ppo-v3-1000000.pt"))
+    if v3.exists():
+        networks["ppo-v3"] = Network.load(v3)
     no = ACTIONS.index("no quiero")
     rng = random.Random(seed)
     index = {n: i for i, n in enumerate(FEATURES)}
@@ -172,6 +183,9 @@ def fold_curves(games: int = 200, seed: int = 1) -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["fold"]:
+        fold_curves()
+        sys.exit()
     global_importance()
     facing_bets()
     fold_curves()
