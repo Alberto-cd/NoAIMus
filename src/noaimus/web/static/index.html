@@ -81,6 +81,11 @@
   </aside>
 </main>
 
+<!-- The controls stay above the explanation, whose height changes with every move,
+     so they keep their place on the page while a game is played or watched. -->
+<section id="controls" class="controls" aria-label="Controls"></section>
+<p id="error" class="error" role="alert" hidden></p>
+
 <section id="explain" class="explain" aria-label="Explanation">
   <div class="explain-head">
     <h2>Explain</h2>
@@ -97,9 +102,6 @@
 
 <main id="dashboard" class="dashboard" aria-live="polite"></main>
 <div id="tip" class="tip" role="tooltip" hidden></div>
-
-<footer id="controls" class="controls"></footer>
-<p id="error" class="error" role="alert" hidden></p>
 
 <script src="/static/app.js"></script>
 <script src="/static/charts.js"></script>
