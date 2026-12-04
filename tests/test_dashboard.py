@@ -384,6 +384,21 @@ def test_the_overview_ranks_every_agent_of_every_tournament(runs: Path) -> None:
     assert {agent["family"] for agent in view["agents"]} == {"Heuristic", "Baseline"}
 
 
+def test_the_overview_ranks_by_the_round_robin_when_there_is_one(runs: Path) -> None:
+    tournament = small_tournament()
+    first = tournament.pairings[0]
+    save_tournament(
+        replace(tournament, teams=first.teams, pairings=(first,)),
+        runs / "everyone.json.gz",
+    )
+    view = Library(runs).overview()
+    assert view["source"] == "everyone.json.gz" and view["tournaments"] == 1
+    assert sorted(a["name"] for a in view["agents"]) == sorted(first.teams)
+    listed = {f["name"]: f.get("round_robin") for f in Library(runs).files()}
+    assert listed["everyone.json.gz"] is True
+    assert listed["older/baselines.json"] is False
+
+
 def test_the_overview_counts_an_agent_saved_under_two_names_once() -> None:
     tournament = small_tournament()
     renamed = overview_view({"a": tournament, "b": _renamed(tournament)})

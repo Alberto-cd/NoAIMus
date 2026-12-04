@@ -23,6 +23,8 @@ const dash = {
   pinned: false, // whether the person chose the checkpoint, or it follows the latest
   compared: new Map(), // the other runs drawn with this one: name -> {run, slot}
   measure: "all", // what the comparison draws: "all" opponents, or one by name
+  columns: "all", // the head-to-head's columns: "all" teams, or the "top" few
+  top: 5, // how many of the best teams the head-to-head shows when cut down
   changedAt: null, // when the run being followed last changed
 };
 // How often a run still going is checked for new records, in milliseconds.
@@ -220,11 +222,12 @@ function tournamentHtml(t, title) {
       <p class="lede">${esc(rules(t.config))}, seed ${t.seed}. Every two teams play ${matches} ${played}: ${t.deals} deals, each played twice with the seats swapped.</p>
     </section>
     ${rankingHtml(t)}
+    ${t.teams.length > 8 ? `${headToHeadHtml(t)}${lancesHtml(t)}${behaviourHtml(t)}` : `
     ${lancesHtml(t)}
     <div class="dash-grid">
       ${headToHeadHtml(t)}
       ${behaviourHtml(t)}
-    </div>`;
+    </div>`}`;
 }
 
 function teamCell(name) {
@@ -260,32 +263,62 @@ function rankingHtml(t) {
   </section>`;
 }
 
-function headToHeadHtml(t) {
-  const names = t.teams.map((team) => team.name);
+// The head-to-head: how each team (a row) did against each (a column), with
+// the columns every team or the `dash.top` best by rating. Each row ends with
+// its mean against the columns, itself left out, and the rows are sorted by
+// it. Every two teams play as many matches, so the mean is the share of those
+// matches the team won.
+function headToHeadTable(t) {
+  const n = dash.columns === "top" ? Math.min(dash.top, t.teams.length) : t.teams.length;
+  const columns = t.teams.slice(0, n).map((team, j) => ({ name: team.name, j }));
+  const cell = (found, label, mean) => {
+    if (found === null) return `<td class="cell none">–</td>`;
+    const rate = found.value;
+    const fill = diverging((rate - 0.5) * 2);
+    return `<td class="cell${mean ? " mean" : ""}" style="background:${css(fill)};color:${inkOn(fill)}"
+      ${tipAttrs(`${pct(rate)} won`, label)}>${pct(rate, 0)}</td>`;
+  };
   const rows = t.teams.map((team, i) => {
-    const cells = t.head_to_head[i].map((cell, j) => {
-      if (!cell) return `<td class="cell none">–</td>`;
-      const rate = cell.win_rate.value;
-      const fill = diverging((rate - 0.5) * 2);
-      const label = `${team.name} against ${names[j]}, ${cell.matches} matches; 95% interval ${pct(cell.win_rate.low)} to ${pct(cell.win_rate.high)}`;
-      return `<td class="cell" style="background:${css(fill)};color:${inkOn(fill)}"
-        ${tipAttrs(`${pct(rate)} won`, label)}>${pct(rate, 0)}</td>`;
-    }).join("");
-    return `<tr>${teamCell(team.name)}${cells}</tr>`;
-  }).join("");
-  const header = names.map((name) => `<th scope="col" class="col"><span>${esc(name)}</span></th>`).join("");
+    const cells = columns.map(({ j }) => (j === i ? null : t.head_to_head[i][j]));
+    const rates = cells.filter(Boolean).map((c) => c.win_rate.value);
+    const mean = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
+    return { team, cells, mean };
+  }).sort((a, b) => (b.mean ?? -1) - (a.mean ?? -1));
+  const against = n === t.teams.length ? "all the others" : `the top ${n}`;
+  const body = rows.map(({ team, cells, mean }) => `<tr>
+      ${teamCell(team.name)}
+      ${cell(mean === null ? null : { value: mean }, `${team.name} against ${against}, on average`, true)}
+      ${cells.map((c, k) => cell(c ? c.win_rate : null,
+        c && `${team.name} against ${columns[k].name}, ${c.matches} matches; 95% interval ${pct(c.win_rate.low)} to ${pct(c.win_rate.high)}`)).join("")}
+    </tr>`).join("");
+  const header = columns.map(({ name }) => `<th scope="col" class="col"><span>${esc(name)}</span></th>`).join("");
+  return `<thead><tr><th></th><th scope="col" class="col mean"><span>Average</span></th>${header}</tr></thead>
+    <tbody>${body}</tbody>`;
+}
+
+function headToHeadHtml(t) {
+  const most = t.teams.length;
+  const pressed = (mode) => `aria-pressed="${dash.columns === mode}"`;
   return `<section class="dcard">
     <h2>Head to head</h2>
-    <p class="note">How often the team on the left beats the one above.</p>
-    <div class="scroll"><table class="heatmap">
-      <thead><tr><th></th>${header}</tr></thead>
-      <tbody>${rows}</tbody>
-    </table></div>
+    <p class="note">How often the team on the left beats the one above, and its average against those shown. The rows are sorted by that average; the columns are in the order of the ranking.</p>
+    <div class="filters"><span class="muted">Columns</span><div class="toggle" role="group">
+      <button type="button" data-columns="all" ${pressed("all")}>All</button>
+      <button type="button" data-columns="top" ${pressed("top")}>Top <input id="dash-top" type="number" min="1" max="${most}" value="${Math.min(dash.top, most)}" aria-label="How many of the best teams" class="top-n"></button>
+    </div></div>
+    <div class="scroll"><table class="heatmap" id="dash-h2h">${headToHeadTable(t)}</table></div>
     <div class="legend" aria-hidden="true">
       <span>0%</span><span class="ramp"></span><span>100%</span>
       <span class="muted">· grey is even</span>
     </div>
   </section>`;
+}
+
+function redrawHeadToHead() {
+  $("#dash-h2h").innerHTML = headToHeadTable(dash.tournament);
+  for (const button of $$("[data-columns]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.columns === dash.columns));
+  }
 }
 
 function lancesHtml(t, note) {
@@ -1121,7 +1154,9 @@ function overviewHtml(o, explanations) {
     : "none yet";
   const tiles = `<div class="tiles">
     ${tile("Strongest agent", esc(best.name), `rated ${best.rating.value.toFixed(0)}, ${esc(best.family.toLowerCase())}`)}
-    ${tile("Agents ranked", o.agents.length, `in ${o.tournaments} tournaments`)}
+    ${tile("Agents ranked", o.agents.length, o.source
+      ? `every one against every other: <button type="button" class="link" data-open="${esc(o.source)}">see the tournament</button>`
+      : `in ${o.tournaments} tournaments`)}
     ${tile("Matches played", o.matches.toLocaleString(), "all counted in the ratings")}
     ${tile("Explanation checks", checks, `<a href="#dashboard/explanations" data-section-link="explanations">See them</a>`)}
   </div>`;
@@ -1152,7 +1187,7 @@ function leaderboardHtml(o) {
   const alias = Object.entries(o.aliases || {}).map(([from, to]) => `<code>${esc(from)}</code> is counted as <code>${esc(to)}</code>, the same policy`).join("; ");
   return `<section class="dcard">
     <h2>Every agent, ranked</h2>
-    <p class="note">Choose an agent to see how it does against each of the others. One rating per agent, fitted to every match of every saved tournament at once, on the Elo scale with 1500 the average: 100 points more wins about 64% of matches between them. The line is the 95% interval. An agent that met few opponents (⚠) may be ranked well off, since its rating rests on few comparisons.${alias ? ` ${alias}.` : ""}</p>
+    <p class="note">Choose an agent to see how it does against each of the others. One rating per agent, fitted to every match ${o.source ? `of the round-robin, where every agent played every other on the same deals (<button type="button" class="link" data-open="${esc(o.source)}">see the tournament</button>)` : "of every saved tournament"} at once, on the Elo scale with 1500 the average: 100 points more wins about 64% of matches between them. The line is the 95% interval. An agent that met few opponents (⚠) may be ranked well off, since its rating rests on few comparisons.${alias ? ` ${alias}.` : ""}</p>
     <div class="filters"><span class="muted">Show</span><div class="toggle" role="group">${filter}</div></div>
     <div class="scroll"><table class="ranking">
       <thead><tr>
@@ -1222,7 +1257,7 @@ function agentHtml(o, name) {
     </div>
     <section class="dcard">
       <h2>Against each opponent</h2>
-      <p class="note">Every match it played against each agent, in all the saved tournaments together, the strongest opponent first. Above 50% it beat that opponent more often than not. Choose an opponent to see its own page.</p>
+      <p class="note">Every match it played against each agent, ${o.source ? "in the round-robin of every agent" : "in all the saved tournaments together"}, the strongest opponent first. Above 50% it beat that opponent more often than not. Choose an opponent to see its own page.</p>
       <div class="scroll"><table class="ranking">
         <thead><tr>
           <th class="team">Opponent</th><th class="num">Its rating</th>
@@ -1320,16 +1355,25 @@ function renderDashboard() {
   }
 }
 
+// The round-robin of every agent, if the runs directory holds one: the
+// Tournaments section is then that tournament alone.
+function roundRobin() {
+  return dash.files.find((f) => f.kind === "tournament" && f.round_robin) || null;
+}
+
 function fillFiles() {
   const { kind, pick } = SECTIONS[dash.section];
-  $("#dash-pick").hidden = !kind;
-  $("#dash-open").hidden = dash.section !== "tournaments";
+  const single = dash.section === "tournaments" && roundRobin();
+  $("#dash-pick").hidden = !kind || Boolean(single);
+  $("#dash-open").hidden = dash.section !== "tournaments" || Boolean(single);
   for (const button of $$("#dash-sections button")) {
     button.setAttribute("aria-pressed", String(button.dataset.section === dash.section));
   }
   if (kind) {
     $("#dash-pick-label").textContent = pick;
-    const files = dash.files.filter((f) => f.kind === kind);
+    let files = dash.files.filter((f) => f.kind === kind);
+    // With a round-robin of every agent, it is the one tournament listed.
+    if (files.some((f) => f.round_robin)) files = files.filter((f) => f.round_robin);
     $("#dash-file").innerHTML = `<option value="">${files.length ? "Choose…" : "Nothing found"}</option>`
       + files.map((f) =>
         `<option value="${esc(f.name)}" ${f.name === dash.file ? "selected" : ""}>${esc(f.name)}</option>`).join("");
@@ -1342,6 +1386,10 @@ async function openDashboard() {
   const { root, files } = await api("/api/files");
   dash.root = root;
   dash.files = files;
+  if (dash.section === "tournaments" && !dash.file && roundRobin()) {
+    await openFile(roundRobin().name);
+    return;
+  }
   fillFiles();
   renderDashboard();
   await loadSection();
@@ -1377,6 +1425,10 @@ async function openSection(section) {
   closeFile();
   dash.agent = null;
   dash.section = section;
+  if (section === "tournaments" && roundRobin()) {
+    await openFile(roundRobin().name);
+    return;
+  }
   history.replaceState(null, "", address());
   fillFiles();
   renderDashboard();
@@ -1481,6 +1533,14 @@ function setupDashboard() {
       guarded(() => openFile(open.dataset.open));
       return;
     }
+    const columns = event.target.closest("[data-columns]");
+    if (columns && dash.tournament) {
+      // Clicking the number box only edits it.
+      if (event.target.id === "dash-top" && dash.columns === "top") return;
+      dash.columns = columns.dataset.columns;
+      redrawHeadToHead();
+      return;
+    }
     const opponents = event.target.closest("[data-opponents]");
     if (opponents) {
       dash.eachOpponent = opponents.dataset.opponents === "each";
@@ -1520,6 +1580,15 @@ function setupDashboard() {
   root.addEventListener("change", (event) => {
     const box = event.target.closest("[data-compare]");
     if (box) guarded(() => toggleCompare(box.dataset.compare, box.checked));
+    if (event.target.id === "dash-top" && dash.tournament) {
+      const value = Math.round(Number(event.target.value));
+      if (value >= 1) {
+        dash.top = value;
+        dash.columns = "top";
+        redrawHeadToHead();
+      }
+      return;
+    }
     if (event.target.id === "dash-measure") {
       dash.measure = event.target.value;
       redraw();

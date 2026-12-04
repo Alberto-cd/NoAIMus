@@ -692,6 +692,9 @@ body:not([data-mode="dashboard"]) #dashboard { display: none; }
 .heatmap tbody tr + tr > * { border-top: 2px solid var(--surface); }
 .heatmap td.cell:hover, .heatmap td.cell:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .heatmap td.cell:focus { outline: none; }
+.heatmap td.mean, .heatmap th.mean { border-right: 6px solid var(--surface); font-weight: 700; }
+.heatmap th.mean span { overflow-wrap: normal; max-width: none; }
+.toggle .top-n { width: 3.5em; font: inherit; padding: 0 4px; margin-left: 4px; color: var(--text); background: var(--surface); border: 1px solid var(--border, currentColor); border-radius: 4px; }
 .heatmap td.none { color: var(--muted); font-weight: 400; background: none; }
 
 .legend { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }

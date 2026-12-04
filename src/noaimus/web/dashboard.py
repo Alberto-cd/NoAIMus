@@ -43,6 +43,12 @@ class _Stamp:
     size: int
 
 
+# The round-robin of every agent, `noaimus.runner.everyone`'s file: when the
+# runs directory holds it, the overview ranks the agents by it alone and the
+# dashboard lists no other tournament.
+ROUND_ROBIN = "everyone.json.gz"
+
+
 class Library:
     """The run logs and saved tournaments in a directory and the ones below it.
 
@@ -86,6 +92,8 @@ class Library:
                 "bytes": stat.st_size,
                 **about,
             }
+            if kind == "tournament":
+                file["round_robin"] = file["name"] == ROUND_ROBIN
             found.append((stat.st_mtime_ns, file))
         found.sort(key=lambda item: (-item[0], item[1]["name"]))
         return [file for _, file in found]
@@ -147,12 +155,15 @@ class Library:
         return tournament
 
     def overview(self) -> dict[str, Any]:
-        """Every agent of the saved tournaments ranked together, as
-        `overview_view` gives them, worked out again only once one changes."""
+        """Every agent ranked together, as `overview_view` gives them: by the
+        round-robin when there is one, otherwise by every saved tournament
+        pooled; worked out again only once one changes."""
         if self.root is None:
             return overview_view({})
         root = self.root
         names = [f["name"] for f in self.files() if f["kind"] == "tournament"]
+        if ROUND_ROBIN in names:
+            names = [ROUND_ROBIN]
         stamps = tuple((name, _stamp(root / name)) for name in names)
         if self._overview is not None and self._overview[0] == stamps:
             return self._overview[1]
@@ -162,7 +173,10 @@ class Library:
                 tournaments[name] = self.tournament(name)
             except FileError:
                 continue
-        view = overview_view(tournaments)
+        view = {
+            **overview_view(tournaments),
+            "source": ROUND_ROBIN if names == [ROUND_ROBIN] else None,
+        }
         self._overview = (stamps, view)
         return view
 
