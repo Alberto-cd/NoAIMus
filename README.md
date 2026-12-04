@@ -6,7 +6,7 @@ The name is a pun on *"no hay mus"*, the call that ends the card-swapping and st
 
 NoAIMus is a simulation environment for the Spanish card game **mus**, built to pit different playing strategies against each other and measure which ones play best.
 
-> **Status.** The rules engine, the agent interface and agents of every planned kind are implemented: rule-based baselines, a hand-written expert tuned by CMA-ES, policies found by counterfactual regret minimisation (CFR), determinised Monte Carlo and information-set Monte Carlo tree searches, and neural networks trained by PPO self-play. A person can play against any of them in the terminal or the browser, and have any decision explained. Tournaments rank them; the strongest are the networks and the searches that model the others as a CFR policy, and the agents go round in a circle rather than one beating all. A dashboard in the browser follows training runs, ranks every agent across the saved tournaments, and shows whether the explanations can be trusted. Anything marked *open decision* in the documents below has not been settled.
+> **Status.** The rules engine, the agent interface and agents of every planned kind are implemented: rule-based baselines, a hand-written expert tuned by CMA-ES, policies found by counterfactual regret minimisation (CFR), determinised Monte Carlo and information-set Monte Carlo tree searches, and neural networks trained by PPO self-play. A person can play against any of them in the terminal or the browser, and have any decision explained. Tournaments rank them; the strongest are the networks and the searches that model the others as a CFR policy, and the agents go round in a circle rather than one beating all. A dashboard in the browser follows training runs, ranks every agent in a round-robin of all of them, and shows whether the explanations can be trusted. Anything marked *open decision* in the documents below has not been settled.
 
 ## What this project is
 
@@ -48,6 +48,7 @@ See [docs/RULES.md](docs/RULES.md) for the full rules as the environment impleme
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Environment design: observations, actions, rewards, configuration |
 | [docs/STRATEGIES.md](docs/STRATEGIES.md) | Strategy families, training, and how strategies are compared |
 | [docs/REPRODUCING.md](docs/REPRODUCING.md) | How to make every result again: the command, the time and how exactly it reproduces |
+| [analysis/walkthrough.ipynb](analysis/walkthrough.ipynb) | A case study from end to end: why `ppo-v2` beats the experts yet loses to a random player, what its explanations show, whether they can be trusted, and `ppo-v3`, trained to fix it |
 | [ROADMAP.md](ROADMAP.md) | Milestones and open decisions |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
 
@@ -98,6 +99,12 @@ uv run noaimus tune runs/expert.jsonl --method cma-es --generations 100 --seed 1
 ```
 
 `noaimus serve` shows the runs and tournaments saved in `runs/` in its Dashboard tab: the ranking with its intervals, the head-to-head matrix as a heatmap, the stones won in each lance, and the evaluation of every checkpoint of a run.
+
+The notebook [analysis/walkthrough.ipynb](analysis/walkthrough.ipynb) goes through one case study from end to end: the data, how the networks were trained and evaluated, their explanations and the checks of them, and what they led to. It is saved with its results; to run it again, in a few minutes:
+
+```sh
+uv run --group notebook jupyter lab analysis/walkthrough.ipynb
+```
 
 To set up a development environment, see [CONTRIBUTING.md](CONTRIBUTING.md#setup).
 

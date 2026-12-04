@@ -22,6 +22,10 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.6",
 ]
+notebook = [
+    "jupyterlab>=4.6.7",
+    "matplotlib>=3.11.2",
+]
 
 [build-system]
 requires = ["maturin>=1.15,<2.0"]
