@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are in dependency order. Milestones 0 to 8 are done; the rest have not been started.
+Milestones are in dependency order. Milestones 0 to 9 are done; milestone 10 has not been started.
 
 ## Releases
 
@@ -14,7 +14,7 @@ Each release is cut from `develop` through a `release/<version>` branch and tagg
 | 0.4.0 | 6 | Search and game-theoretic agents | Released |
 | 0.5.0 | 7 | Reinforcement learning agents | Released |
 | 0.6.0 | 8 | Explanations in the browser app | Released |
-| 1.0.0 | 9 | Full tournament and written analysis; agent interface and log format considered stable | Not started |
+| 1.0.0 | 9 | Full tournament and written analysis; agent interface and log format considered stable | Released |
 | next minor | 10 | LAN multiplayer server | Not started |
 
 Milestone 10 does not depend on milestones 4 to 9, so it takes whichever minor version is next when it is finished, and the versions after it shift up by one.
@@ -121,9 +121,12 @@ Shows why an agent makes each decision, so a human can learn to play mus from it
 
 ## 9. Analysis
 
-- [ ] Full tournament across every strategy
-- [ ] Written report: which strategies win, where, and why
-- [ ] Sensitivity of the results to the rule variant
+- [x] Full tournament across every strategy
+- [x] Written analysis: which strategies win, where, and why
+
+`runs/everyone.json.gz` plays all 29 agents against every other on 200 deals from seed 7001. `ppo-v3`, `ppo-v2`'s recipe with `random` in its pool, tops it, winning 70% of its games, and no agent beats it with its whole interval above 50%. Which strategies win where, and why, is in [docs/STRATEGIES.md](docs/STRATEGIES.md); the case study of why `ppo-v2` loses to `random`, what its explanations show, and `ppo-v3`, trained to fix it, is [analysis/walkthrough.ipynb](analysis/walkthrough.ipynb).
+
+The sensitivity of the results to the rule variant was left out of 1.0.0, and is under [Later, if worthwhile](#later-if-worthwhile).
 
 ## 10. LAN multiplayer server
 
@@ -142,6 +145,7 @@ Builds on the browser app from milestone 2 and does not depend on milestones 4 t
 
 - Señas as a communication channel between partners
 - Mixed-pair experiments: how well each strategy plays with an unfamiliar partner
+- Sensitivity of the results to the rule variant: the round-robin again with 4 reyes, or to 30 stones
 
 ## Open decisions
 

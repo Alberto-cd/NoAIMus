@@ -1,5 +1,6 @@
 """Serving the web app on this computer."""
 
+import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,6 +19,7 @@ def make_server(
     `runs` is the directory the dashboard finds run logs and tournaments in.
     """
     app = App(runs)
+    threading.Thread(target=app.warm, daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:

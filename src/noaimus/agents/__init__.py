@@ -22,7 +22,7 @@ from noaimus.agents.expert import EXPERT_RANGES, ExpertAgent, ExpertParameters
 from noaimus.agents.human import HumanAgent, parse_action
 from noaimus.agents.ismcts import ISMCTSAgent
 from noaimus.agents.neural import NETWORKS, Network, NeuralAgent
-from noaimus.agents.tuned import TUNED_EXPERT
+from noaimus.agents.tuned import RUN1_STONES, RUN2_POOL, RUN3_SELF, TUNED_EXPERT
 from noaimus.env import Agent
 from noaimus.env.strength import Odds, odds, strength
 
@@ -48,6 +48,11 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     "hand-strength": lambda seed: HandStrengthAgent(),
     "expert": lambda seed: ExpertAgent(),
     "tuned-expert": lambda seed: ExpertAgent(TUNED_EXPERT, seed),
+    # The other tuning runs of "Tuned agents" in docs/STRATEGIES.md, under the
+    # names runs/tuned-runs.json gives them; run 4 is tuned-expert.
+    "run1-stones": lambda seed: ExpertAgent(RUN1_STONES, seed),
+    "run2-pool": lambda seed: ExpertAgent(RUN2_POOL, seed),
+    "run3-self": lambda seed: ExpertAgent(RUN3_SELF, seed),
     "determinised": lambda seed: DeterminisedAgent(seed),
     # The determinised agent as it was developed: first with every deal that fits
     # the declarations as likely, then with deals weighed by the others' moves,
@@ -79,6 +84,8 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     # The neural agents, by the run that trained them.
     "ppo-v1": lambda seed: NeuralAgent(_network("v1"), seed),
     "ppo-v2": lambda seed: NeuralAgent(_network("v2"), seed),
+    # ppo-v2's recipe with `random` among the fixed opponents of the pool.
+    "ppo-v3": lambda seed: NeuralAgent(_network("v3"), seed),
     "determinised-cfr": lambda seed: DeterminisedAgent(
         seed, objective="chance", blueprint=_policy()
     ),

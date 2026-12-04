@@ -1,0 +1,13 @@
+feature value
+{strength: punto} 0.2653
+{hand: 6} 0.2680
+{bet: stake} 0.2816
+{hand: R} 0.2829
+{strength: chica} 0.3317
+{phase: grande} 0.3452
+{bet: órdago} 0.3458
+{seat: mano} 0.3653
+{phase: chica} 0.3828
+{score: them} 0.7040
+{score: us} 0.8861
+{bet: open} 1.1382
