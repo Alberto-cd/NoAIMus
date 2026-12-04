@@ -1,6 +1,6 @@
 [project]
 name = "noaimus"
-version = "0.6.0"
+version = "1.0.0"
 description = "AI agents that play Spanish mus"
 readme = "README.md"
 license = "MIT"
