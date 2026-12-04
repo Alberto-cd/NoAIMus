@@ -141,8 +141,11 @@ def facing_bets(games: int = 200, seed: int = 1) -> None:
 
 
 
-def fold_curves(games: int = 200, seed: int = 1) -> None:
-    """P(no quiero) by strength in the lance, same decisions as facing_bets."""
+def fold_curves(games: int = 200, seed: int = 1, opponent: str = "tuned-expert") -> None:
+    """P(no quiero) by strength in the lance, same decisions as facing_bets.
+
+    Against another opponent than the tuned expert, the files are named after it.
+    """
     networks = {name: AGENTS[name](0).network for name in ("ppo-v1", "ppo-v2")}
     # ppo-v3 is not checked in yet: from its checkpoint, if it is there.
     v3 = Path(os.environ.get("PPO_V3", "runs/ppo-v3-1000000.pt"))
@@ -157,7 +160,7 @@ def fold_curves(games: int = 200, seed: int = 1) -> None:
         agents = [
             NeuralAgent(networks["ppo-v2"], rng.randrange(2**32))
             if s % 2 == pair
-            else ExpertAgent(TUNED_EXPERT, rng.randrange(2**32))
+            else AGENTS[opponent](rng.randrange(2**32))
             for s in range(4)
         ]
         env = Environment(GameConfig(), rng.randrange(2**32))
@@ -174,7 +177,8 @@ def fold_curves(games: int = 200, seed: int = 1) -> None:
     for name, data in rows.items():
         s = np.array([r[0] for r in data]); p = np.array([r[1] for r in data])
         print(name, "mean P(not fold)", p.mean().round(3))
-        with open(OUT / f"accept_{name}.dat", "w") as f:
+        suffix = "" if opponent == "tuned-expert" else f"_vs_{opponent}"
+        with open(OUT / f"accept_{name}{suffix}.dat", "w") as f:
             f.write("strength p n\n")
             for k in range(10):
                 lo = k / 10
@@ -183,8 +187,8 @@ def fold_curves(games: int = 200, seed: int = 1) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["fold"]:
-        fold_curves()
+    if sys.argv[1:2] == ["fold"]:
+        fold_curves(opponent=sys.argv[2] if len(sys.argv) > 2 else "tuned-expert")
         sys.exit()
     global_importance()
     facing_bets()
