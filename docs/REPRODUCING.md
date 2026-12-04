@@ -47,6 +47,7 @@ The times are of training alone, as the log's last line records them; the evalua
 | `runs/ppo.jsonl`, `ppo-v1.pt` | `noaimus selfplay runs/ppo.jsonl --games 1000000 --checkpoint-every 25000 --workers 6 --seed 1 --evaluation-opponents tuned-expert expert cfr hand-strength random-low random passive` | 3.5 hours on 6 processes |
 | `runs/ppo-v2.jsonl`, `ppo-v2.pt` | `noaimus selfplay runs/ppo-v2.jsonl --games 1000000 --games-per-update 512 --checkpoint-every 25000 --evaluate-every 2 --self-play 0.3 --past 0.1 --anneal --separate-value --workers 6 --seed 1 --evaluation-opponents tuned-expert expert cfr hand-strength random-low random passive` | 3.4 hours on 6 processes |
 | `runs/ppo-v2-seed2.jsonl`, `-seed3`, for [Across networks trained alike](STRATEGIES.md#checking-the-explanations) | the `ppo-v2` command with `--workers 5` and `--seed 2` or `--seed 3` | 5.3 and 4.4 hours on 5 processes |
+| `runs/ppo-v3.jsonl`, `ppo-v3.pt`: `ppo-v2`'s recipe with `random` among the fixed opponents | the `ppo-v2` command, to `runs/ppo-v3.jsonl`, with `--opponents tuned-expert expert cfr determinised-chance-20 random-low random` | 3.2 hours on 6 processes |
 
 The policy files were trained by the logs above: each has within 1% of the information sets its log ends with. The CFR logs did not record their abstraction when they were run, and the default has since changed from v1 to v2; the policy files record theirs, and the commands above give each. A trained network or policy is saved next to its log in `runs/`, which git leaves out; the ones the agents play are copied to `src/noaimus/agents/data/`.
 
@@ -70,7 +71,9 @@ A tournament file holds its seed, deals and agents, so `noaimus tournament --age
 | `runs/cfr-versions.json` | `cfr-full`, `cfr-v2`, `cfr-rnr`, `tuned-expert`, `expert`, `random` | 200 from seed 7001 |
 | `runs/search-0.4.json` | every search agent, the CFR policies and `tuned-expert` | 200 from seed 7001 |
 | `runs/rl/<a>-vs-<b>.json` | each network against one agent | 200 from seed 7001 |
-| `runs/everyone.json.gz` | every agent, `cfr-v2` as `cfr` | 200 from seed 7001 |
+| `runs/everyone.json.gz` | every agent, `ppo-v3` included, `cfr-v2` as `cfr` | 200 from seed 7001 |
+| `runs/ppo-v3-tournament.json.gz` | `ppo-v3` against `tuned-expert`, `expert`, `cfr`, `hand-strength`, `random`, `random-low` and `ppo-v2`, by `python analysis/scripts/ppo_v3_tournament.py` | 200 from seed 7001 |
+| `runs/random-variants-ppo-v2.json.gz`, `-ppo-v3` | a network against random agents that bet half the time or almost always, small or of any size, by `python analysis/scripts/random_variants.py ppo-v2` (or `ppo-v3`) | 200 from seed 7001 |
 | `runs/tuned-runs.json` | `run1-stones`, `run2-pool`, `run3-self` and `run4-mixed`, the last checkpoints of the four tuning runs (`run4-mixed` is `tuned-expert` before rounding), `expert` and the baselines | 300 from seed 2 |
 
 `noaimus tournament` plays its pairings one after the other. Tournaments from the same seed on as many deals play the same deals, so a long one can be played a pairing at a time, in several processes, and merged; `python -m noaimus.runner.everyone` does that for `runs/everyone.json.gz`, reusing every pairing already saved on those deals and saving each new one as it ends, so a stopped run picks up where it left off. `search-0.4.json` was played six pairings at a time in the same way, before that module existed.
@@ -85,6 +88,19 @@ The first three tuning runs are agents by those names, with their logs' last par
 | `runs/explanations/faithfulness.json`, `robustness.json` | `python -m noaimus.runner.checks faithfulness`, `robustness` | minutes |
 | `runs/explanations/seeds.json` | `python -m noaimus.runner.checks seeds`, after the two seed runs above | about a minute |
 | `runs/explanations/probes.json` | `python -m noaimus.runner.probes` | minutes |
+
+## The figures of the analysis
+
+The analysis of `ppo-v2`'s weakness against `random`, and of `ppo-v3`, which fixes it, is drawn from the files in `analysis/data/`, which the scripts in `analysis/scripts/` write. Each runs from the repository with `uv run python`, in minutes.
+
+| Script | Writes |
+| --- | --- |
+| `analysis/scripts/global_shap.py` | `groups.dat`, `groups_plot.dat` and `top_features.dat`, the mean size of `ppo-v2`'s Shapley values by group of features and by feature; and, facing a bet, `bet_groups_*.dat`, `dependence_*.dat` and `accept_*.dat`, how often each network accepts or raises by the strength of its hand. With `fold random`, the same curves against `random`, as `accept_*_vs_random.dat` |
+| `analysis/scripts/bet_baseline.py` | `betbase_groups_*.dat` and `betbase_dependence_*.dat`: the same Shapley values with the mean of the decisions facing a bet as the baseline, and the dependence of the hand's strength on it |
+| `analysis/scripts/local_example.py` | nothing: it prints the explanations of a few decisions where `ppo-v2` declines a bet with a middling hand in grande |
+| `analysis/scripts/ppo_v3_tournament.py`, `random_variants.py` | `ppo_v3.dat` and `random_variants_*.dat`, from the tournaments above |
+
+The scripts load `ppo-v3` from `runs/ppo-v3-1000000.pt`, or from the file `PPO_V3` names.
 
 ## Not reproducible yet
 

@@ -9,8 +9,8 @@ small (each stone more makes a bet e^-0.5 times as likely) or any size alike.
 ppo-v2 plays each variant, and `random` itself, on the 200 deals of seed 7001,
 each deal twice (400 games per pairing), as in runs/everyone.json.gz.
 
-Run from the repository: uv run python report/scripts/random_variants.py
-Saves runs/random-variants.json.gz and writes report/data/random_variants.dat.
+Run from the repository: uv run python analysis/scripts/random_variants.py
+Saves runs/random-variants.json.gz and writes analysis/data/random_variants.dat.
 """
 
 import os
@@ -18,8 +18,8 @@ import sys
 from pathlib import Path
 
 from noaimus.agents import AGENTS, NeuralAgent
-from noaimus.agents.neural import Network
 from noaimus.agents.baselines import RandomAgent, exponential, uniform
+from noaimus.agents.neural import Network
 from noaimus.runner.metrics import head_to_head
 from noaimus.runner.results import save_tournament
 from noaimus.runner.tournament import Team, play_evaluation
@@ -27,7 +27,7 @@ from noaimus.runner.tournament import Team, play_evaluation
 SEED, DEALS = 7001, 200
 CANDIDATE = sys.argv[1] if len(sys.argv) > 1 else "ppo-v2"
 SAVE = Path(f"runs/random-variants-{CANDIDATE}.json.gz")
-OUT = Path(f"report/data/random_variants_{CANDIDATE}.dat")
+OUT = Path(f"analysis/data/random_variants_{CANDIDATE}.dat")
 
 
 def agent(name: str):
@@ -59,7 +59,10 @@ def main() -> None:
     )
     save_tournament(tournament, SAVE)
     h = head_to_head(tournament)
-    rows = ["oponente frecuencia tamaño gana bajo alto piedras ap_rival ac_rival ac_ppo ap_ppo"]
+    rows = [
+        "oponente frecuencia tamaño gana bajo alto piedras "
+        "ap_rival ac_rival ac_ppo ap_ppo"
+    ]
     for team, freq, size in OPPONENTS:
         me, them = h[(CANDIDATE, team.name)], h[(team.name, CANDIDATE)]
         w = me.win_rate

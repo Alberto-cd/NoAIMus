@@ -5,8 +5,8 @@
    ppo-v2, on the same decisions, and how the chance of accepting changes with
    the hand's strength in the lance.
 
-Run from the repository: uv run python report/scripts/global_shap.py
-Writes report/data/*.dat for pgfplots.
+Run from the repository: uv run python analysis/scripts/global_shap.py
+Writes analysis/data/*.dat for pgfplots.
 """
 
 import os
@@ -25,7 +25,7 @@ from noaimus.engine import GameConfig
 from noaimus.env import ACTIONS, FEATURES, Environment, encode, legal_mask
 from noaimus.runner.checks import chosen, decisions
 
-OUT = Path("report/data")
+OUT = Path("analysis/data")
 OUT.mkdir(parents=True, exist_ok=True)
 QUIERO = ACTIONS.index("quiero")
 LANCES = ("grande", "chica", "pares", "juego", "punto")
@@ -55,15 +55,23 @@ def global_importance() -> None:
     totals: dict[str, float] = defaultdict(float)
     per_feature = np.zeros(len(FEATURES))
     for observation in seen:
-        values = shapley(v2, encode(observation), legal_mask(observation), chosen(v2, observation))
+        values = shapley(
+            v2, encode(observation), legal_mask(observation), chosen(v2, observation)
+        )
         per_feature += np.abs(values)
-        for name, value in zip(FEATURES, values):
+        for name, value in zip(FEATURES, values, strict=True):
             totals[group(name)] += abs(value)
     n = len(seen)
     with open(OUT / "groups.dat", "w") as f:
         f.write("group value\n")
         for name, value in sorted(totals.items(), key=lambda kv: kv[1]):
             f.write(f"{{{name}}} {value / n:.4f}\n")
+    # What the figure draws: the groups without the rules, which never move.
+    with open(OUT / "groups_plot.dat", "w") as f:
+        f.write("group value\n")
+        for name, value in sorted(totals.items(), key=lambda kv: kv[1]):
+            if name != "reglas":
+                f.write(f"{name} {value / n:.4f}\n")
     top = np.argsort(-per_feature)[:12]
     with open(OUT / "top_features.dat", "w") as f:
         f.write("feature value\n")
@@ -101,7 +109,7 @@ def facing_bets(games: int = 200, seed: int = 1) -> None:
     for o in seen:
         x = encode(o)
         mask = legal_mask(o)
-        lance = next(l for l in LANCES if x[index[f"phase: {l}"]] > 0)
+        lance = next(name for name in LANCES if x[index[f"phase: {name}"]] > 0)
         strength = float(x[index[f"strength: {lance}"]])
         for name, net in networks.items():
             with torch.no_grad():
@@ -109,7 +117,7 @@ def facing_bets(games: int = 200, seed: int = 1) -> None:
             p = float(log_p[0, QUIERO].exp())
             phi = shapley(net, x, mask, QUIERO)
             by_group: dict[str, float] = defaultdict(float)
-            for n, v in zip(FEATURES, phi):
+            for n, v in zip(FEATURES, phi, strict=True):
                 by_group[group(n)] += v
             own = phi[index[f"strength: {lance}"]]
             rows[name].append((strength, p, own, by_group))
@@ -127,7 +135,7 @@ def facing_bets(games: int = 200, seed: int = 1) -> None:
                     f.write(f"{lo + 0.05:.2f} {p[sel].mean():.3f} {sel.sum()}\n")
         with open(OUT / f"dependence_{name}.dat", "w") as f:
             f.write("strength phi\n")
-            for a, b in zip(s, own):
+            for a, b in zip(s, own, strict=True):
                 f.write(f"{a:.3f} {b:.3f}\n")
         groups = sorted({g for r in data for g in r[3]})
         with open(OUT / f"bet_groups_{name}.dat", "w") as f:
@@ -139,9 +147,9 @@ def facing_bets(games: int = 200, seed: int = 1) -> None:
         print("  own strength |phi|", np.abs(own).mean().round(3))
 
 
-
-
-def fold_curves(games: int = 200, seed: int = 1, opponent: str = "tuned-expert") -> None:
+def fold_curves(
+    games: int = 200, seed: int = 1, opponent: str = "tuned-expert"
+) -> None:
     """P(no quiero) by strength in the lance, same decisions as facing_bets.
 
     Against another opponent than the tuned expert, the files are named after it.
@@ -168,14 +176,22 @@ def fold_curves(games: int = 200, seed: int = 1, opponent: str = "tuned-expert")
             o = env.observation()
             if s % 2 == pair and legal_mask(o)[QUIERO]:
                 x, mask = encode(o), legal_mask(o)
-                lance = next(l for l in LANCES if x[index[f"phase: {l}"]] > 0)
+                lance = next(name for name in LANCES if x[index[f"phase: {name}"]] > 0)
                 for name, net in networks.items():
                     with torch.no_grad():
-                        lp, _ = net(torch.from_numpy(x)[None], torch.from_numpy(mask)[None])
-                    rows[name].append((float(x[index[f"strength: {lance}"]]), 1 - float(lp[0, no].exp())))
+                        lp, _ = net(
+                            torch.from_numpy(x)[None], torch.from_numpy(mask)[None]
+                        )
+                    rows[name].append(
+                        (
+                            float(x[index[f"strength: {lance}"]]),
+                            1 - float(lp[0, no].exp()),
+                        )
+                    )
             env.step(agents[s].act(o))
     for name, data in rows.items():
-        s = np.array([r[0] for r in data]); p = np.array([r[1] for r in data])
+        s = np.array([r[0] for r in data])
+        p = np.array([r[1] for r in data])
         print(name, "mean P(not fold)", p.mean().round(3))
         suffix = "" if opponent == "tuned-expert" else f"_vs_{opponent}"
         with open(OUT / f"accept_{name}{suffix}.dat", "w") as f:

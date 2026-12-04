@@ -1,9 +1,9 @@
 """ppo-v3 (ppo-v2's recipe with `random` in the pool) against the agents of the
 report, on the 200 deals of seed 7001, each deal twice, as runs/everyone.json.gz.
 
-Run from the repository: uv run python report/scripts/ppo_v3_tournament.py
+Run from the repository: uv run python analysis/scripts/ppo_v3_tournament.py
 The checkpoint is runs/ppo-v3-1000000.pt unless PPO_V3 names another.
-Saves runs/ppo-v3-tournament.json.gz and writes report/data/ppo_v3.dat, with
+Saves runs/ppo-v3-tournament.json.gz and writes analysis/data/ppo_v3.dat, with
 ppo-v2's results on the same deals from runs/everyone.json.gz beside.
 """
 
@@ -16,7 +16,15 @@ from noaimus.runner.results import load_tournament, save_tournament
 from noaimus.runner.tournament import Team, play_evaluation
 
 SEED, DEALS = 7001, 200
-OPPONENTS = ["tuned-expert", "expert", "cfr", "hand-strength", "random", "random-low", "ppo-v2"]
+OPPONENTS = [
+    "tuned-expert",
+    "expert",
+    "cfr",
+    "hand-strength",
+    "random",
+    "random-low",
+    "ppo-v2",
+]
 
 
 def main() -> None:
@@ -35,7 +43,9 @@ def main() -> None:
         b = v2[("ppo-v2", name)].win_rate if name != "ppo-v2" else None
         tail = f"{b.value:.3f} {b.low:.3f} {b.high:.3f}" if b else "nan nan nan"
         rows.append(f"{name} {a.value:.3f} {a.low:.3f} {a.high:.3f} {tail}")
-    Path("report/data/ppo_v3.dat").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    Path("analysis/data/ppo_v3.dat").write_text(
+        "\n".join(rows) + "\n", encoding="utf-8"
+    )
     print("\n".join(rows))
 
 
