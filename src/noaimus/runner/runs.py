@@ -19,6 +19,7 @@ from noaimus.agents import AGENTS, PARAMETRISED
 from noaimus.engine import GameConfig
 from noaimus.runner.game import GameRecord
 from noaimus.runner.log import decode_config, encode_config
+from noaimus.runner.provenance import provenance
 from noaimus.runner.results import decode_tournament, encode_tournament
 from noaimus.runner.tournament import Team, Tournament, play_evaluation, record_game
 
@@ -156,6 +157,9 @@ class Run:
     # seconds. None while it is still going, or if it died without saying.
     status: str | None = None
     seconds: float | None = None
+    # The code that made the run, as `provenance` gives it; None in logs from
+    # before it was recorded.
+    code: Mapping[str, Any] | None = None
 
 
 class RunLog:
@@ -201,6 +205,7 @@ class RunLog:
                     "opponents": list(evaluation.opponents),
                 },
                 "started": datetime.now(UTC).isoformat(timespec="seconds"),
+                "code": provenance(),
             }
         )
 
@@ -409,6 +414,7 @@ def run_from_text(text: str) -> Run:
             best_of=evaluation["best_of"],
         ),
         started=header["started"],
+        code=header.get("code"),
         stats=tuple(found["stats"]),
         trials=tuple(found["trial"]),
         checkpoints=tuple(found["checkpoint"]),

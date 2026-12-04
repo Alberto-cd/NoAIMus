@@ -1,5 +1,6 @@
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from noaimus.runner import (
     evaluation_game,
     head_to_head,
     load_run,
+    load_tournament,
     play_tournament,
     ratings,
     save,
@@ -26,6 +28,7 @@ from noaimus.runner.game import play_game
 from noaimus.training import TuningSettings, tune
 from noaimus.web import App
 from noaimus.web.dashboard import Library, evaluation_view, run_view, tournament_view
+from noaimus.web.overview import explanations_view, overview_view
 
 EVALUATION = EvaluationSettings(opponents=("passive", "random"), deals=2, seed=4)
 
@@ -68,6 +71,23 @@ def test_the_library_lists_run_logs_and_tournaments_only(runs: Path) -> None:
         ("tuning.jsonl", "run"),
         ("older/baselines.json", "tournament"),
     }
+
+
+def test_a_gzipped_tournament_is_saved_listed_and_read(tmp_path: Path) -> None:
+    tournament = small_tournament()
+    save_tournament(tournament, tmp_path / "big.json.gz")
+    save_tournament(tournament, tmp_path / "again.json.gz")
+    first = (tmp_path / "big.json.gz").read_bytes()
+    assert first[:2] == b"\x1f\x8b"
+    library = Library(tmp_path)
+    assert {(f["name"], f["kind"]) for f in library.files()} == {
+        ("big.json.gz", "tournament"),
+        ("again.json.gz", "tournament"),
+    }
+    assert library.tournament("big.json.gz") == tournament
+    assert load_tournament(tmp_path / "big.json.gz") == tournament
+    # The same tournament gives the same bytes, whatever the file is called.
+    assert first == (tmp_path / "again.json.gz").read_bytes()
 
 
 def test_the_library_lists_the_most_recently_changed_first(runs: Path) -> None:
@@ -351,3 +371,72 @@ def test_the_checks_of_the_explanations_are_listed_and_shown(tmp_path: Path) -> 
     assert set(correlation) == {"value", "low", "high", "count"}
     assert correlation["low"] <= correlation["value"] <= correlation["high"]
     assert get(app, "/api/check?file=other.json")[0] == 404
+
+
+def test_the_overview_ranks_every_agent_of_every_tournament(runs: Path) -> None:
+    overview = App(runs).handle("GET", "/api/overview")
+    view = json.loads(overview[2])
+    assert overview[0] == 200 and view["tournaments"] == 1
+    names = [agent["name"] for agent in view["agents"]]
+    assert sorted(names) == ["hand-strength", "passive", "random-low"]
+    ratings = [agent["rating"]["value"] for agent in view["agents"]]
+    assert ratings == sorted(ratings, reverse=True)
+    assert {agent["family"] for agent in view["agents"]} == {"Heuristic", "Baseline"}
+
+
+def test_the_overview_ranks_by_the_round_robin_when_there_is_one(runs: Path) -> None:
+    tournament = small_tournament()
+    first = tournament.pairings[0]
+    save_tournament(
+        replace(tournament, teams=first.teams, pairings=(first,)),
+        runs / "everyone.json.gz",
+    )
+    view = Library(runs).overview()
+    assert view["source"] == "everyone.json.gz" and view["tournaments"] == 1
+    assert sorted(a["name"] for a in view["agents"]) == sorted(first.teams)
+    listed = {f["name"]: f.get("round_robin") for f in Library(runs).files()}
+    assert listed["everyone.json.gz"] is True
+    assert listed["older/baselines.json"] is False
+
+
+def test_the_overview_counts_an_agent_saved_under_two_names_once() -> None:
+    tournament = small_tournament()
+    renamed = overview_view({"a": tournament, "b": _renamed(tournament)})
+    assert "cfr-v2" not in {agent["name"] for agent in renamed["agents"]}
+    cfr = next(agent for agent in renamed["agents"] if agent["name"] == "cfr")
+    assert cfr["tournaments"] == ["b"] and cfr["family"] == "CFR"
+
+
+def _renamed(tournament: Any) -> Any:
+    def name(team: str) -> str:
+        return "cfr-v2" if team == "passive" else team
+
+    pairings = tuple(
+        replace(p, teams=(name(p.teams[0]), name(p.teams[1])))
+        for p in tournament.pairings
+    )
+    teams = tuple(name(t) for t in tournament.teams)
+    return replace(tournament, teams=teams, pairings=pairings)
+
+
+def test_the_explanations_page_gives_a_verdict_for_each_check() -> None:
+    checks = {
+        name: json.loads((CHECKS / f"{name}.json").read_text(encoding="utf-8"))
+        for name in ("faithfulness", "robustness", "seeds", "probes")
+    }
+    verdicts = explanations_view(checks)["verdicts"]
+    assert [v["status"] for v in verdicts] == ["pass", "pass", "pass", "partly", "info"]
+    families = [v["family"] for v in verdicts]
+    assert families == ["faithfulness"] + ["robustness"] * 3 + ["probes"]
+    noisy = json.loads(json.dumps(checks["faithfulness"]))
+    noisy["shapley"]["rank correlation with all randomised"]["mean"] = 0.9
+    assert explanations_view({"faithfulness": noisy})["verdicts"][0]["status"] == "fail"
+
+
+def test_an_agent_has_its_results_against_each_opponent(runs: Path) -> None:
+    view = Library(runs).overview()
+    agent = next(a for a in view["agents"] if a["name"] == "hand-strength")
+    assert {r["name"] for r in agent["against"]} == {"passive", "random-low"}
+    assert sum(r["matches"] for r in agent["against"]) == agent["matches"]
+    for record in agent["against"]:
+        assert 0 <= record["win_rate"] <= 1

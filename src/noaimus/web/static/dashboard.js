@@ -6,17 +6,25 @@
 // and guarded with app.js.
 
 const dash = {
+  section: "overview", // the section shown: see SECTIONS
+  overview: null, // every agent ranked together, once loaded
+  explanations: null, // every check of the explanations, once loaded
+  family: "all", // the kind of agent the overview shows, or "all"
+  agent: null, // the agent whose page the overview shows, if any
+  eachOpponent: false, // whether a run's curves show each opponent, or all together
+  opened: new Set(), // the checks whose numbers are shown
   files: [],
   root: null,
   file: null, // the name of the file shown, or null for one opened from disk
   run: null, // the run shown, if the file is a run log
   checkpoint: null, // the checkpoint whose evaluation is shown
   tournament: null, // the tournament shown: a saved one, or an evaluation
-  check: null, // the check of the explanations shown, if the file is one
   axis: "step", // what the training charts are drawn against: "step" or "seconds"
   pinned: false, // whether the person chose the checkpoint, or it follows the latest
   compared: new Map(), // the other runs drawn with this one: name -> {run, slot}
   measure: "all", // what the comparison draws: "all" opponents, or one by name
+  columns: "all", // the head-to-head's columns: "all" teams, or the "top" few
+  top: 5, // how many of the best teams the head-to-head shows when cut down
   changedAt: null, // when the run being followed last changed
 };
 // How often a run still going is checked for new records, in milliseconds.
@@ -214,11 +222,12 @@ function tournamentHtml(t, title) {
       <p class="lede">${esc(rules(t.config))}, seed ${t.seed}. Every two teams play ${matches} ${played}: ${t.deals} deals, each played twice with the seats swapped.</p>
     </section>
     ${rankingHtml(t)}
+    ${t.teams.length > 8 ? `${headToHeadHtml(t)}${lancesHtml(t)}${behaviourHtml(t)}` : `
     ${lancesHtml(t)}
     <div class="dash-grid">
       ${headToHeadHtml(t)}
       ${behaviourHtml(t)}
-    </div>`;
+    </div>`}`;
 }
 
 function teamCell(name) {
@@ -254,32 +263,62 @@ function rankingHtml(t) {
   </section>`;
 }
 
-function headToHeadHtml(t) {
-  const names = t.teams.map((team) => team.name);
+// The head-to-head: how each team (a row) did against each (a column), with
+// the columns every team or the `dash.top` best by rating. Each row ends with
+// its mean against the columns, itself left out, and the rows are sorted by
+// it. Every two teams play as many matches, so the mean is the share of those
+// matches the team won.
+function headToHeadTable(t) {
+  const n = dash.columns === "top" ? Math.min(dash.top, t.teams.length) : t.teams.length;
+  const columns = t.teams.slice(0, n).map((team, j) => ({ name: team.name, j }));
+  const cell = (found, label, mean) => {
+    if (found === null) return `<td class="cell none">–</td>`;
+    const rate = found.value;
+    const fill = diverging((rate - 0.5) * 2);
+    return `<td class="cell${mean ? " mean" : ""}" style="background:${css(fill)};color:${inkOn(fill)}"
+      ${tipAttrs(`${pct(rate)} won`, label)}>${pct(rate, 0)}</td>`;
+  };
   const rows = t.teams.map((team, i) => {
-    const cells = t.head_to_head[i].map((cell, j) => {
-      if (!cell) return `<td class="cell none">–</td>`;
-      const rate = cell.win_rate.value;
-      const fill = diverging((rate - 0.5) * 2);
-      const label = `${team.name} against ${names[j]}, ${cell.matches} matches; 95% interval ${pct(cell.win_rate.low)} to ${pct(cell.win_rate.high)}`;
-      return `<td class="cell" style="background:${css(fill)};color:${inkOn(fill)}"
-        ${tipAttrs(`${pct(rate)} won`, label)}>${pct(rate, 0)}</td>`;
-    }).join("");
-    return `<tr>${teamCell(team.name)}${cells}</tr>`;
-  }).join("");
-  const header = names.map((name) => `<th scope="col" class="col"><span>${esc(name)}</span></th>`).join("");
+    const cells = columns.map(({ j }) => (j === i ? null : t.head_to_head[i][j]));
+    const rates = cells.filter(Boolean).map((c) => c.win_rate.value);
+    const mean = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
+    return { team, cells, mean };
+  }).sort((a, b) => (b.mean ?? -1) - (a.mean ?? -1));
+  const against = n === t.teams.length ? "all the others" : `the top ${n}`;
+  const body = rows.map(({ team, cells, mean }) => `<tr>
+      ${teamCell(team.name)}
+      ${cell(mean === null ? null : { value: mean }, `${team.name} against ${against}, on average`, true)}
+      ${cells.map((c, k) => cell(c ? c.win_rate : null,
+        c && `${team.name} against ${columns[k].name}, ${c.matches} matches; 95% interval ${pct(c.win_rate.low)} to ${pct(c.win_rate.high)}`)).join("")}
+    </tr>`).join("");
+  const header = columns.map(({ name }) => `<th scope="col" class="col"><span>${esc(name)}</span></th>`).join("");
+  return `<thead><tr><th></th><th scope="col" class="col mean"><span>Average</span></th>${header}</tr></thead>
+    <tbody>${body}</tbody>`;
+}
+
+function headToHeadHtml(t) {
+  const most = t.teams.length;
+  const pressed = (mode) => `aria-pressed="${dash.columns === mode}"`;
   return `<section class="dcard">
     <h2>Head to head</h2>
-    <p class="note">How often the team on the left beats the one above.</p>
-    <div class="scroll"><table class="heatmap">
-      <thead><tr><th></th>${header}</tr></thead>
-      <tbody>${rows}</tbody>
-    </table></div>
+    <p class="note">How often the team on the left beats the one above, and its average against those shown. The rows are sorted by that average; the columns are in the order of the ranking.</p>
+    <div class="filters"><span class="muted">Columns</span><div class="toggle" role="group">
+      <button type="button" data-columns="all" ${pressed("all")}>All</button>
+      <button type="button" data-columns="top" ${pressed("top")}>Top <input id="dash-top" type="number" min="1" max="${most}" value="${Math.min(dash.top, most)}" aria-label="How many of the best teams" class="top-n"></button>
+    </div></div>
+    <div class="scroll"><table class="heatmap" id="dash-h2h">${headToHeadTable(t)}</table></div>
     <div class="legend" aria-hidden="true">
       <span>0%</span><span class="ramp"></span><span>100%</span>
       <span class="muted">· grey is even</span>
     </div>
   </section>`;
+}
+
+function redrawHeadToHead() {
+  $("#dash-h2h").innerHTML = headToHeadTable(dash.tournament);
+  for (const button of $$("[data-columns]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.columns === dash.columns));
+  }
 }
 
 function lancesHtml(t, note) {
@@ -411,6 +450,40 @@ function settingValue(value) {
   return String(value);
 }
 
+// The run's summary: what it is, how it ended, and how strong it got.
+function runSummaryHtml(run) {
+  const curves = run.curves;
+  const last = curves.at(-1);
+  const best = curves.reduce((a, c) => (!a || c.overall.win_rate.value > a.overall.win_rate.value ? c : a), null);
+  const method = METHODS_OF_RUNS[run.method] || run.method;
+  const opponents = run.evaluation.opponents;
+  const time = duration(run.seconds ?? run.checkpoints.at(-1)?.seconds);
+  let lede = `${esc(method)} run of ${run.steps.toLocaleString()} steps, ${esc(time)} of training.`;
+  let tiles = "";
+  if (last) {
+    const rate = last.overall.win_rate;
+    const against = Object.entries(last.opponents).sort((a, b) => a[1].win_rate.value - b[1].win_rate.value);
+    const [hardest, easiest] = [against[0], against.at(-1)];
+    lede += ` Its last checkpoint wins ${pct(rate.value, 0)} of its matches against the ${opponents.length} reference opponents together${rate.value > 0.5 ? ", more than it loses" : rate.value < 0.5 ? ", fewer than it loses" : ""}.`;
+    tiles = `<div class="tiles">
+      ${tile("Last checkpoint wins", pct(rate.value, 0), `${pct(rate.low, 0)} to ${pct(rate.high, 0)}, against all of them`)}
+      ${tile("Best checkpoint", pct(best.overall.win_rate.value, 0), `at ${esc(best.checkpoint)}`)}
+      ${tile("Hardest opponent", esc(hardest[0]), `wins ${pct(hardest[1].win_rate.value, 0)} against it`)}
+      ${tile("Easiest opponent", esc(easiest[0]), `wins ${pct(easiest[1].win_rate.value, 0)} against it`)}
+    </div>`;
+  } else {
+    lede += " No checkpoint has been evaluated yet.";
+  }
+  return `<section class="dcard run">
+      <div class="run-head">
+        <h2>${esc(run.name)}</h2>
+        ${statusHtml(run.status)}
+      </div>
+      <p class="lede">${lede}</p>
+    </section>
+    ${tiles}`;
+}
+
 function runHtml(run) {
   const facts = [
     ["Method", run.method],
@@ -421,6 +494,7 @@ function runHtml(run) {
     ["Checkpoints", run.checkpoints.length],
     ["Training time", duration(run.seconds ?? run.checkpoints.at(-1)?.seconds)],
     ["Started", when(run.started)],
+    ...(run.code ? [["Code", `${run.code.version ?? "?"} at ${(run.code.commit || "an unknown commit").slice(0, 10)}${run.code["uncommitted changes"] ? ", with changes not committed" : ""}`]] : []),
   ];
   const settings = Object.entries(run.settings).map(([key, value]) =>
     `<div><dt>${esc(key.replaceAll("_", " "))}</dt><dd>${esc(settingValue(value))}</dd></div>`).join("");
@@ -430,19 +504,15 @@ function runHtml(run) {
   const picker = run.evaluations.length
     ? `<label class="picker">Evaluation of <select id="dash-checkpoint">${options}</select></label>`
     : `<p class="note">No checkpoint has been evaluated yet.</p>`;
-  return `<section class="dcard run">
-    <div class="run-head">
-      <h2>${esc(run.name)}</h2>
-      ${statusHtml(run.status)}
-    </div>
-    <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
-    <details>
-      <summary>Settings</summary>
-      <dl class="facts small">${settings}</dl>
-      <p class="note">Evaluated against ${esc(ev.opponents.join(", "))} on ${ev.deals} deals from seed ${ev.seed}${ev.best_of > 1 ? `, best of ${ev.best_of}` : ""}.</p>
-    </details>
-  </section>
+  return `${runSummaryHtml(run)}
   ${trainingHtml(run)}
+  <details class="check">
+    <summary><h2>How the run was set up</h2><span class="muted">method, seed, settings and evaluation</span></summary>
+    <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    <dl class="facts small">${settings}</dl>
+    <p class="note">Evaluated against ${esc(ev.opponents.join(", "))} on ${ev.deals} deals from seed ${ev.seed}${ev.best_of > 1 ? `, best of ${ev.best_of}` : ""}.</p>
+  </details>
+  <h3 class="group">One checkpoint in detail</h3>
   <div class="pickbar" id="dash-picker">${picker}</div>
   <div id="dash-evaluation"></div>`;
 }
@@ -480,7 +550,7 @@ function chartCard(title, note, chart, wide = false) {
 function trainingHtml(run) {
   const axis = Object.entries(AXES).map(([key, { label }]) =>
     `<button type="button" data-axis="${key}" aria-pressed="${dash.axis === key}">${label}</button>`).join("");
-  const sections = [compareHtml(run), curvesHtml(run), tuningHtml(run), statsHtml(run), selfPlayHtml(run), playOverTrainingHtml(run)];
+  const sections = [compareHtml(run), curvesHtml(run), tuningHtml(run), selfPlayHtml(run), playOverTrainingHtml(run), statsHtml(run), poolSectionHtml(run)];
   return `<div class="filters"><span class="muted">Draw against</span><div class="toggle" role="group">${axis}</div></div>
     ${sections.join("")}`;
 }
@@ -500,11 +570,12 @@ function curvesHtml(run) {
       dot: true,
       points: run.curves.map((c) => point(c, c.overall, measure)),
     },
+    // Each opponent keeps its colour whether or not the others are shown.
     ...opponents.map((name, i) => ({
       name,
       colour: category(i),
       points: run.curves.filter((c) => c.opponents[name]).map((c) => point(c, c.opponents[name], measure)),
-    })),
+    })).filter(() => dash.eachOpponent),
   ];
   const point = (curve, standing, measure) => measure === "win_rate"
     ? { x: xOf(curve), y: standing.win_rate.value, low: standing.win_rate.low, high: standing.win_rate.high, at: openable(curve.checkpoint) }
@@ -519,9 +590,16 @@ function curvesHtml(run) {
     x, y: { format: (v) => signed(v, 1), reference: 0 },
     click,
   });
-  return `<div class="dash-grid">
-    ${chartCard("Win rate", "The share of matches each checkpoint won in its evaluation, with the 95% interval against all the opponents together. Click a point to open that evaluation.", rate)}
-    ${chartCard("Stones per hand", "Won minus lost, against all the opponents and against each.", stones)}
+  const toggle = `<div class="filters"><span class="muted">Show</span><div class="toggle" role="group">
+      <button type="button" data-opponents="all" aria-pressed="${!dash.eachOpponent}">All opponents together</button>
+      <button type="button" data-opponents="each" aria-pressed="${dash.eachOpponent}">Each opponent too</button>
+    </div></div>`;
+  return `<h3 class="group">How strong it got</h3>
+    <p class="note">Each evaluated checkpoint against the reference opponents (${esc(opponents.join(", "))}). Above 50%, it wins more matches than it loses. Click a point to open that checkpoint below.</p>
+    ${toggle}
+    <div class="dash-grid">
+    ${chartCard("Win rate", "The share of matches won, with the 95% interval against all the opponents together.", rate)}
+    ${chartCard("Stones per hand", "Stones won minus stones lost, per hand.", stones)}
   </div>`;
 }
 
@@ -559,25 +637,65 @@ function tuningHtml(run) {
     <div class="dash-grid small">${params}</div>`;
 }
 
+// The statistics that tell most of how training went, by method, with what
+// each says.
+const KEY_STATS = {
+  "self-play": {
+    entropy: "How spread its choices are. It falls as the policy settles on its moves; a fall to near 0 early would mean it stopped exploring.",
+    "value loss": "How far its guesses of its chance of winning are from what happened. It should fall and level off.",
+    "explained variance": "How much of what happened its value guesses foresaw: 0 none of it, 1 all.",
+    "approximate kl": "How far each update moves the policy. Small and steady is healthy; spikes are unstable updates.",
+  },
+  cfr: {
+    exploitability: "How much a best response could win against the policy, in chance of winning. It falls towards 0 as the policy nears an equilibrium.",
+    "information sets": "How many situations the policy has a strategy for.",
+  },
+};
+
+// A moving average over about a fiftieth of the points, to show the trend of
+// a noisy statistic.
+function smoothed(points) {
+  const window = Math.max(1, Math.round(points.length / 50));
+  if (window === 1) return points;
+  let sum = 0;
+  return points.map((p, i) => {
+    sum += p.value;
+    if (i >= window) sum -= points[i - window].value;
+    return { ...p, value: sum / Math.min(i + 1, window) };
+  });
+}
+
 function statsHtml(run) {
   // Statistics already drawn with the trials are not drawn again.
   const names = Object.keys(run.stats).filter((name) => !(run.trials.length && ["best fitness", "mean fitness"].includes(name)));
   if (!names.length) return "";
   const x = AXES[dash.axis];
-  const charts = names.map((name) => chartCard(esc(name), "", lineChart({
-    series: [{ name, colour: category(0), points: run.stats[name].map((p) => ({ x: xOf(p), y: p.value })) }],
+  const about = KEY_STATS[run.method] || {};
+  const key = names.filter((name) => about[name]);
+  const rest = names.filter((name) => !about[name]);
+  const chart = (name, note) => chartCard(esc(name), note, lineChart({
+    series: [{ name, colour: category(0), points: smoothed(run.stats[name]).map((p) => ({ x: xOf(p), y: p.value })) }],
     x, y: { format: (v) => Number(v.toPrecision(3)).toString() },
     size: "small",
-  }))).join("");
-  return `<h3 class="group">Training statistics</h3><div class="dash-grid small">${charts}</div>`;
+  }));
+  const shown = key.length ? key : rest;
+  const hidden = key.length ? rest : [];
+  const keyHtml = `<h3 class="group">${key.length ? "Was training healthy?" : "Training statistics"}</h3>
+    <p class="note">${key.length ? "The statistics that tell most of how training went. " : ""}Noisy ones are drawn as a moving average, to show the trend.</p>
+    <div class="dash-grid small">${shown.map((name) => chart(name, about[name] || "")).join("")}</div>`;
+  const restHtml = hidden.length ? `<details class="check">
+      <summary><h2>Every other statistic</h2><span class="muted">${hidden.length} more, for looking into a problem</span></summary>
+      <div class="dash-grid small">${hidden.map((name) => chart(name, "")).join("")}</div>
+    </details>` : "";
+  return keyHtml + restHtml;
 }
 
 function selfPlayHtml(run) {
-  if (!run.ratings.length && !run.pools.length) return "";
+  if (!run.ratings.length) return "";
   const x = AXES[dash.axis];
-  const rating = run.ratings.length ? chartCard(
-    "Rating of each checkpoint",
-    "Fitted to every game the checkpoints played against each other, on the Elo scale averaging 1500, with the 95% interval.",
+  return `<div class="dash-grid">${chartCard(
+    "Did each checkpoint beat the ones before it?",
+    "Ratings fitted to the games the checkpoints played against each other, on the Elo scale averaging 1500, with the 95% interval. A line still rising means it was still improving on itself.",
     lineChart({
       series: [{
         name: "Rating", colour: category(0), band: true, dot: true,
@@ -586,9 +704,19 @@ function selfPlayHtml(run) {
       x, y: { format: (v) => v.toFixed(0) },
       click: (at) => guarded(() => selectCheckpoint(at)),
     }),
-  ) : "";
-  const pool = run.pools.length ? chartCard("Opponent pool", "Which agents and checkpoints the run trained against, from each change of the pool on.", poolHtml(run)) : "";
-  return `<div class="dash-grid">${rating}${pool}</div>`;
+  )}</div>`;
+}
+
+// The opponents it trained against, folded away: it is long and says little at
+// a glance.
+function poolSectionHtml(run) {
+  if (!run.pools.length) return "";
+  const members = new Set(run.pools.flatMap((p) => p.members));
+  return `<details class="check">
+    <summary><h2>Who it trained against</h2><span class="muted">${members.size} agents and checkpoints over ${run.pools.length} changes of the pool</span></summary>
+    <p class="note">Which agents and checkpoints were in the pool, and when.</p>
+    ${poolHtml(run)}
+  </details>`;
 }
 
 // The pool as a timeline: a row per member, a bar while it is in the pool.
@@ -824,12 +952,6 @@ const CHECK_DOCS = {
   seeds: "Checking the explanations",
   probes: "Probes",
 };
-const CHECK_TITLES = {
-  faithfulness: "Faithfulness: the explanations follow the network",
-  robustness: "Robustness: the explanations ignore what should not matter",
-  seeds: "Across networks trained alike",
-  probes: "Probes: what the hidden layers know",
-};
 const METHODS = { "integrated gradients": "Integrated gradients", shapley: "Shapley values" };
 const CORRELATION = [-1, 1];
 const SHARE = [0, 1];
@@ -872,17 +994,13 @@ function meter(value, label) {
   </span>`;
 }
 
-function checkHtml(view) {
-  const r = view.results;
+// The charts of one check, with a line on how to read them.
+function checkBodyHtml(view) {
   const draw = { faithfulness: faithfulnessHtml, robustness: robustnessHtml, seeds: seedsHtml, probes: probesHtml };
   const reading = view.check === "probes" ? ""
-    : " The dot is the mean over the decisions, the line runs from the 10th to the 90th percentile.";
-  return `
-    <section class="dcard run">
-      <h2>${esc(CHECK_TITLES[view.check])}</h2>
-      <p class="lede">${r.decisions.toLocaleString()} decisions of the network, from <code>${esc(view.name)}</code>.${reading} See “${CHECK_DOCS[view.check]}” in docs/STRATEGIES.md.</p>
-    </section>
-    ${draw[view.check](r)}`;
+    : "The dot is the mean over the decisions, the line runs from the 10th to the 90th percentile. ";
+  return `<p class="note">${reading}From <code>${esc(view.name)}</code>; see “${CHECK_DOCS[view.check]}” in docs/STRATEGIES.md.</p>
+    ${draw[view.check](view.results)}`;
 }
 
 // A card for each attribution method that has results.
@@ -979,38 +1097,329 @@ function probesHtml(r) {
     </table></div>`, true);
 }
 
+// The sections of the dashboard
+
+// Each section, the kind of file it opens if any, and what its picker is called.
+const SECTIONS = {
+  overview: { label: "Overview" },
+  runs: { label: "Training runs", kind: "run", pick: "Run" },
+  tournaments: { label: "Tournaments", kind: "tournament", pick: "Tournament" },
+  explanations: { label: "Explanations" },
+};
+
+const FAMILIES = ["Neural", "CFR", "Search", "Heuristic", "Tuning candidate", "Baseline", "Other"];
+
+const VERDICTS = {
+  pass: ["good", "✓", "Passes"],
+  partly: ["warning", "~", "Partly"],
+  fail: ["critical", "✗", "Fails"],
+  info: ["info", "i", "Finding"],
+};
+
+function tile(label, value, detail = "") {
+  return `<div class="tile">
+    <div class="tile-label">${esc(label)}</div>
+    <div class="tile-value">${value}</div>
+    ${detail ? `<div class="tile-detail">${detail}</div>` : ""}
+  </div>`;
+}
+
+function verdictPill(status) {
+  const [kind, icon, label] = VERDICTS[status] || VERDICTS.info;
+  return `<span class="verdict ${kind}"><span aria-hidden="true">${icon}</span> ${label}</span>`;
+}
+
+function loadingHtml(text) {
+  return `<p class="welcome">${esc(text)}</p>`;
+}
+
+// Overview
+
+function overviewHtml(o, explanations) {
+  if (!o) return loadingHtml("Ranking every agent across the saved tournaments… the first time takes a few seconds.");
+  if (!o.agents.length) {
+    return `<p class="welcome">There are no saved tournaments yet. Save one with <code>noaimus tournament --save</code> in the runs directory.</p>`;
+  }
+  const best = o.agents[0];
+  const checks = explanations && explanations.verdicts.length ? checksSummary(explanations.verdicts) : "none yet";
+  const tiles = `<div class="tiles">
+    ${tile("Strongest agent", esc(best.name), `rated ${best.rating.value.toFixed(0)}, ${esc(best.family.toLowerCase())}`)}
+    ${tile("Agents ranked", o.agents.length, o.source
+      ? `every one against every other: <button type="button" class="link" data-open="${esc(o.source)}">see the tournament</button>`
+      : `in ${o.tournaments} tournaments`)}
+    ${tile("Matches played", o.matches.toLocaleString(), "all counted in the ratings")}
+    ${tile("Explanation checks", checks, `<a href="#dashboard/explanations" data-section-link="explanations">See them</a>`)}
+  </div>`;
+  return `${tiles}${leaderboardHtml(o)}`;
+}
+
+function leaderboardHtml(o) {
+  const shown = dash.family === "all" ? o.agents : o.agents.filter((a) => a.family === dash.family);
+  const domain = stripDomain(o.agents.map((a) => a.rating));
+  const rating = (v) => v.toFixed(0);
+  const families = FAMILIES.filter((f) => o.agents.some((a) => a.family === f));
+  const filter = ["all", ...families].map((f) =>
+    `<button type="button" data-family="${esc(f)}" aria-pressed="${dash.family === f}">${f === "all" ? "All" : esc(f)}</button>`).join("");
+  const rows = shown.map((a) => {
+    const rank = o.agents.indexOf(a) + 1;
+    const few = a.opponents <= 3;
+    return `<tr>
+      <td class="rank">${rank}</td>
+      <th scope="row" class="team"><button type="button" class="link" data-agent="${esc(a.name)}">${esc(a.name)}</button></th>
+      <td><span class="chip">${esc(a.family)}</span></td>
+      <td class="num">${rating(a.rating.value)}</td>
+      <td class="chart">${strip(a.rating, domain, rating, `${a.name}, rating`, 1500)}</td>
+      <td class="num">${a.win_rate === null ? "–" : pct(a.win_rate, 0)}</td>
+      <td class="num${few ? " few" : ""}" ${few ? `title="Met only ${a.opponents} opponents, so its rating rests on few comparisons"` : ""}>${a.opponents}${few ? " ⚠" : ""}</td>
+      <td class="num muted">${a.matches.toLocaleString()}</td>
+    </tr>`;
+  }).join("");
+  const alias = Object.entries(o.aliases || {}).map(([from, to]) => `<code>${esc(from)}</code> is counted as <code>${esc(to)}</code>, the same policy`).join("; ");
+  return `<section class="dcard">
+    <h2>Every agent, ranked</h2>
+    <p class="note">Choose an agent to see how it does against each of the others. One rating per agent, fitted to every match ${o.source ? `of the round-robin, where every agent played every other on the same deals (<button type="button" class="link" data-open="${esc(o.source)}">see the tournament</button>)` : "of every saved tournament"} at once, on the Elo scale with 1500 the average: 100 points more wins about 64% of matches between them. The line is the 95% interval. An agent that met few opponents (⚠) may be ranked well off, since its rating rests on few comparisons.${alias ? ` ${alias}.` : ""}</p>
+    <div class="filters"><span class="muted">Show</span><div class="toggle" role="group">${filter}</div></div>
+    <div class="scroll"><table class="ranking">
+      <thead><tr>
+        <th></th><th class="team">Agent</th><th>Kind</th>
+        <th class="num">Rating</th><th class="chart">${stripAxis(domain, rating)}</th>
+        <th class="num" title="Of all its matches, against whoever it met">Won</th>
+        <th class="num">Opponents</th><th class="num">Matches</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </section>`;
+}
+
+// One agent
+
+// What each kind of agent is, in a sentence.
+const FAMILY_ABOUT = {
+  Neural: "A neural network trained by PPO self-play. It sees the 195 features of the encoding and gives a probability to each action.",
+  CFR: "A policy found by counterfactual regret minimisation on an abstraction of one hand. Where its policy has nothing to say, it plays as the expert.",
+  Search: "Searches each decision over sampled ways the hidden cards may lie, by determinised Monte Carlo or ISMCTS, playing the rest out with the policy its name gives.",
+  Heuristic: "Plays by hand-written rules on the strength of its hand.",
+  "Tuning candidate": "A set of the expert's parameters found by one of the tuning runs.",
+  Baseline: "A simple reference player, to measure the others against.",
+  Other: "",
+};
+
+// The run logs an agent was trained in, where their names do not say it.
+const AGENT_RUNS = { "ppo-v1": ["ppo.jsonl"], "cfr": ["cfr2.jsonl"] };
+
+function runsOf(name) {
+  const named = AGENT_RUNS[name] || [];
+  return dash.files.filter((f) => f.kind === "run"
+    && (named.includes(f.name) || f.name === `${name}.jsonl` || f.name.startsWith(`${name}-seed`)));
+}
+
+function agentHtml(o, name) {
+  if (!o) return loadingHtml("Ranking every agent across the saved tournaments…");
+  const agent = o.agents.find((a) => a.name === name);
+  if (!agent) return `<p class="welcome">There is no agent called ${esc(name)} in the saved tournaments.</p>`;
+  const rank = o.agents.indexOf(agent) + 1;
+  const ratingOf = Object.fromEntries(o.agents.map((a) => [a.name, a.rating.value]));
+  const beaten = agent.against.filter((r) => r.win_rate > 0.5).length;
+  const runs = runsOf(name);
+  const links = [
+    ...runs.map((f) => `<button type="button" class="link" data-open="${esc(f.name)}">Training run ${esc(f.name.replace(/\.jsonl$/, ""))}</button>`),
+    ...agent.tournaments.map((t) => `<button type="button" class="link" data-open="${esc(t)}">Tournament ${esc(t.replace(/\.json$/, ""))}</button>`),
+    ...(name === "ppo-v2" ? [`<a href="#dashboard/explanations" data-section-link="explanations">Checks of its explanations</a>`] : []),
+  ];
+  const rows = agent.against.map((r) => `<tr>
+      <th scope="row" class="team"><button type="button" class="link" data-agent="${esc(r.name)}">${esc(r.name)}</button></th>
+      <td class="num muted">${ratingOf[r.name].toFixed(0)}</td>
+      <td class="num">${pct(r.win_rate, 0)}</td>
+      <td class="chart">${strip({ value: r.win_rate, low: r.win_rate, high: r.win_rate }, [0, 1], (v) => pct(v, 0), `${name} against ${r.name}`, 0.5)}</td>
+      <td class="num">${signed(r.stones)}</td>
+      <td class="num muted">${r.matches.toLocaleString()}</td>
+    </tr>`).join("");
+  return `<p><button type="button" class="link" data-agent="">← Every agent</button></p>
+    <section class="dcard run">
+      <div class="run-head"><h2>${esc(name)}</h2><span class="chip">${esc(agent.family)}</span></div>
+      <p class="lede">${esc(FAMILY_ABOUT[agent.family] || "")}</p>
+    </section>
+    <div class="tiles">
+      ${tile("Rank", `${rank} of ${o.agents.length}`, `rated ${agent.rating.value.toFixed(0)} (${agent.rating.low.toFixed(0)} to ${agent.rating.high.toFixed(0)})`)}
+      ${tile("Matches won", agent.win_rate === null ? "–" : pct(agent.win_rate, 0), `of ${agent.matches.toLocaleString()}, against whoever it met`)}
+      ${tile("Opponents beaten", `${beaten} of ${agent.against.length}`, "winning more than half the matches")}
+      ${tile("Played in", `${agent.tournaments.length} tournament${agent.tournaments.length === 1 ? "" : "s"}`, agent.opponents <= 3 ? "few opponents: its rating is rough" : "")}
+    </div>
+    <section class="dcard">
+      <h2>Against each opponent</h2>
+      <p class="note">Every match it played against each agent, ${o.source ? "in the round-robin of every agent" : "in all the saved tournaments together"}, the strongest opponent first. Above 50% it beat that opponent more often than not. Choose an opponent to see its own page.</p>
+      <div class="scroll"><table class="ranking">
+        <thead><tr>
+          <th class="team">Opponent</th><th class="num">Its rating</th>
+          <th class="num">Won</th><th class="chart">${stripAxis([0, 1], (v) => pct(v, 0))}</th>
+          <th class="num">Stones/hand</th><th class="num">Matches</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </section>
+    ${links.length ? `<section class="dcard"><h2>More about it</h2><ul class="links">${links.map((l) => `<li>${l}</li>`).join("")}</ul></section>` : ""}`;
+}
+
+// Explanations
+
+// The verdicts in a few words, by family: "Faithful · robust 2 of 3".
+function checksSummary(verdicts) {
+  const of = (family) => verdicts.filter((v) => v.family === family);
+  const parts = [];
+  const faithful = of("faithfulness");
+  if (faithful.length) {
+    parts.push(faithful.every((v) => v.status === "pass") ? "Faithful" : "Not faithful");
+  }
+  const robust = of("robustness");
+  if (robust.length) {
+    const passed = robust.filter((v) => v.status === "pass").length;
+    parts.push(passed === robust.length ? "robust" : `robust ${passed} of ${robust.length}`);
+  }
+  return parts.join(" · ") || "none yet";
+}
+
+// What each file's numbers are about, where a family has more than one.
+const CHECK_PARTS = {
+  robustness: "The cards, and the seed of the explanation method",
+  seeds: "Networks trained alike with other seeds",
+};
+
+// The families of checks, each with the files whose numbers stand behind it.
+const FAMILIES_OF_CHECKS = [
+  {
+    family: "faithfulness",
+    title: "Faithfulness: the explanations follow the network",
+    lede: "Whether an explanation comes from what the network learned, and whether what it credits most is what moves the decision.",
+    files: ["faithfulness"],
+  },
+  {
+    family: "robustness",
+    title: "Robustness: the same explanation where nothing that matters changed",
+    lede: "Whether the explanations stay the same when the cards change in ways the rules ignore, when the explanation method is run with another seed, and when the network is trained again with another seed.",
+    files: ["robustness", "seeds"],
+  },
+  {
+    family: "probes",
+    title: "Probes: what the hidden layers know",
+    lede: "A ridge regression tries to read, from each hidden layer, something the network cannot see. Not a check that passes or fails: it says what the network works out.",
+    files: ["probes"],
+  },
+];
+
+function explanationsHtml(e) {
+  if (!e) return loadingHtml("Reading the checks of the explanations…");
+  if (!e.verdicts.length) {
+    return `<p class="welcome">No check of the explanations has been run yet. Run <code>python -m noaimus.runner.checks faithfulness</code>, <code>robustness</code> and <code>seeds</code>, and <code>python -m noaimus.runner.probes</code>.</p>`;
+  }
+  const families = FAMILIES_OF_CHECKS.map((f) => {
+    const verdicts = e.verdicts.filter((v) => v.family === f.family);
+    const files = f.files.filter((name) => e.checks[name]);
+    if (!verdicts.length && !files.length) return "";
+    const rows = verdicts.map((v) => `<div class="verdict-row">
+        ${verdictPill(v.status)}
+        <div><h3>${esc(v.title)}</h3><p>${esc(v.text)}</p></div>
+      </div>`).join("");
+    const open = dash.opened.has(f.family) || files.some((name) => dash.opened.has(name));
+    const decisions = files.length ? e.checks[files[0]].results.decisions : null;
+    const numbers = files.length ? `<details class="check" ${open ? "open" : ""} data-check="${f.family}">
+        <summary><h2>The numbers behind it</h2>${decisions ? `<span class="muted">${decisions.toLocaleString()} decisions</span>` : ""}</summary>
+        ${files.map((name) => `${files.length > 1 ? `<h3 class="check-part">${esc(CHECK_PARTS[name])}</h3>` : ""}${checkBodyHtml(e.checks[name])}`).join("")}
+      </details>` : "";
+    return `<section class="dcard family">
+      <h2>${esc(f.title)}</h2>
+      <p class="lede">${esc(f.lede)}</p>
+      <div class="verdict-rows">${rows}</div>
+      ${numbers}
+    </section>`;
+  }).join("");
+  return `<section class="dcard run">
+      <h2>Can the explanations be trusted?</h2>
+      <p class="lede">The checks run on <code>ppo-v2</code>'s decisions, in two families: faithfulness, whether its explanations follow what the network does, and robustness, whether they stay the same where nothing that matters changed. The probes, last, say what the network knows. See “Checking the explanations” in docs/STRATEGIES.md.</p>
+    </section>
+    ${families}`;
+}
+
+// Lists of what a section can open
+
+const METHODS_OF_RUNS = { "self-play": "PPO self-play", tuning: "Tuning", cfr: "CFR" };
+
+function fileListHtml(section) {
+  const { kind, label } = SECTIONS[section];
+  const files = dash.files.filter((f) => f.kind === kind);
+  if (!files.length) return `<p class="welcome">There are no ${label.toLowerCase()} in the runs directory yet.</p>`;
+  const name = (f) => `<th scope="row" class="team"><button type="button" class="link" data-open="${esc(f.name)}">${esc(f.name.replace(/\.jsonl?$/, ""))}</button></th>`;
+  const changed = (f) => `<td class="muted">${esc(when(f.modified))}</td>`;
+  let head, rows;
+  if (kind === "run") {
+    head = `<th class="team">Run</th><th>Method</th><th>Status</th><th class="num">Training time</th><th>Changed</th>`;
+    rows = files.map((f) => `<tr>${name(f)}
+      <td>${esc(METHODS_OF_RUNS[f.method] || f.method || "")}</td>
+      <td>${f.status ? statusHtml(f.status) : `<span class="run-status running">Going, or stopped without saying</span>`}</td>
+      <td class="num">${f.seconds ? esc(duration(f.seconds)) : "–"}</td>
+      ${changed(f)}</tr>`);
+  } else {
+    head = `<th class="team">Tournament</th><th>Agents</th><th class="num">Deals</th><th>Changed</th>`;
+    rows = files.map((f) => `<tr>${name(f)}
+      <td class="agents">${esc((f.teams || []).join(", "))}</td>
+      <td class="num">${f.deals ?? ""}</td>
+      ${changed(f)}</tr>`);
+  }
+  return `<section class="dcard">
+    <h2>${esc(label)}</h2>
+    <p class="note">The most recently changed first. Choose one to open it.</p>
+    <div class="scroll"><table class="ranking">
+      <thead><tr>${head}</tr></thead>
+      <tbody>${rows.join("")}</tbody>
+    </table></div>
+  </section>`;
+}
+
 // Drawing and loading
 
 function renderDashboard() {
   hideTip();
   CHARTS.clear();
   const root = $("#dashboard");
-  if (dash.run) {
+  if (dash.section === "overview" && dash.agent) {
+    root.innerHTML = agentHtml(dash.overview, dash.agent);
+  } else if (dash.section === "overview") {
+    root.innerHTML = overviewHtml(dash.overview, dash.explanations);
+  } else if (dash.section === "explanations") {
+    root.innerHTML = explanationsHtml(dash.explanations);
+  } else if (dash.run) {
     root.innerHTML = runHtml(dash.run);
     if (dash.tournament) $("#dash-evaluation").innerHTML = evaluationHtml(dash.tournament);
-  } else if (dash.check) {
-    root.innerHTML = checkHtml(dash.check);
   } else if (dash.tournament) {
     root.innerHTML = tournamentHtml(dash.tournament, dash.file || "Tournament");
   } else {
-    root.innerHTML = `<p class="welcome">${dash.files.length
-      ? "Choose a run, a tournament or a check of the explanations."
-      : "There are no run logs or saved tournaments yet. Log a run with <code>noaimus tune</code> or save one with <code>noaimus tournament --save</code>, in the runs directory, or open a tournament file above."}</p>`;
+    root.innerHTML = fileListHtml(dash.section);
   }
 }
 
+// The round-robin of every agent, if the runs directory holds one: the
+// Tournaments section is then that tournament alone.
+function roundRobin() {
+  return dash.files.find((f) => f.kind === "tournament" && f.round_robin) || null;
+}
+
 function fillFiles() {
-  const select = $("#dash-file");
-  const group = (kind, label) => {
-    const files = dash.files.filter((f) => f.kind === kind);
-    if (!files.length) return "";
-    return `<optgroup label="${label}">${files.map((f) =>
-      `<option value="${esc(f.name)}" ${f.name === dash.file ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</optgroup>`;
-  };
-  select.innerHTML = `<option value="">${dash.files.length ? "Choose…" : "Nothing found"}</option>`
-    + group("run", "Runs") + group("tournament", "Tournaments")
-    + group("check", "Explanation checks");
-  if (!dash.files.some((f) => f.name === dash.file)) select.value = "";
+  const { kind, pick } = SECTIONS[dash.section];
+  const single = dash.section === "tournaments" && roundRobin();
+  $("#dash-pick").hidden = !kind || Boolean(single);
+  $("#dash-open").hidden = dash.section !== "tournaments" || Boolean(single);
+  for (const button of $$("#dash-sections button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.section === dash.section));
+  }
+  if (kind) {
+    $("#dash-pick-label").textContent = pick;
+    let files = dash.files.filter((f) => f.kind === kind);
+    // With a round-robin of every agent, it is the one tournament listed.
+    if (files.some((f) => f.round_robin)) files = files.filter((f) => f.round_robin);
+    $("#dash-file").innerHTML = `<option value="">${files.length ? "Choose…" : "Nothing found"}</option>`
+      + files.map((f) =>
+        `<option value="${esc(f.name)}" ${f.name === dash.file ? "selected" : ""}>${esc(f.name)}</option>`).join("");
+    if (!files.some((f) => f.name === dash.file)) $("#dash-file").value = "";
+  }
   $("#dash-hint").textContent = dash.root ? `From ${dash.root}` : "";
 }
 
@@ -1018,38 +1427,83 @@ async function openDashboard() {
   const { root, files } = await api("/api/files");
   dash.root = root;
   dash.files = files;
+  if (dash.section === "tournaments" && !dash.file && roundRobin()) {
+    await openFile(roundRobin().name);
+    return;
+  }
   fillFiles();
   renderDashboard();
+  await loadSection();
   follow();
 }
 
-// The address names the file shown and the runs compared with it, so the view
-// can be bookmarked.
+// What the overview and the explanations show, asked for each time they are
+// opened: the server keeps it until a file changes.
+async function loadSection() {
+  if (dash.section === "overview") {
+    const [overview, explanations] = await Promise.all([api("/api/overview"), api("/api/explanations")]);
+    dash.overview = overview;
+    dash.explanations = explanations;
+  } else if (dash.section === "explanations") {
+    dash.explanations = await api("/api/explanations");
+  } else {
+    return;
+  }
+  renderDashboard();
+}
+
+function closeFile() {
+  stopFollowing();
+  dash.file = null;
+  dash.run = null;
+  dash.tournament = null;
+  dash.pinned = false;
+  dash.changedAt = null;
+  dash.compared.clear();
+}
+
+async function openSection(section) {
+  closeFile();
+  dash.agent = null;
+  dash.section = section;
+  if (section === "tournaments" && roundRobin()) {
+    await openFile(roundRobin().name);
+    return;
+  }
+  history.replaceState(null, "", address());
+  fillFiles();
+  renderDashboard();
+  await loadSection();
+}
+
+// The address names the section, or the file shown and the runs compared with
+// it, so the view can be bookmarked.
 function address() {
-  if (!dash.file) return "#dashboard";
+  if (dash.section === "overview" && dash.agent) return `#dashboard/agent/${encodeURIComponent(dash.agent)}`;
+  if (!dash.file) return dash.section === "overview" ? "#dashboard" : `#dashboard/${dash.section}`;
   const compared = [...dash.compared.keys()].map(encodeURIComponent).join(",");
   return `#dashboard/${encodeURIComponent(dash.file)}${compared ? `?compare=${compared}` : ""}`;
 }
 
 async function openFile(name) {
   const file = dash.files.find((f) => f.name === name);
-  dash.file = file ? name : null;
-  stopFollowing();
-  dash.run = null;
-  dash.tournament = null;
-  dash.check = null;
-  dash.pinned = false;
-  dash.changedAt = null;
-  dash.compared.clear();
+  closeFile();
   if (!file) {
     renderDashboard();
     return;
   }
   const query = `file=${encodeURIComponent(name)}`;
+  if (file.kind === "check") {
+    // A check is shown with the others, opened at its own numbers.
+    const view = await api(`/api/check?${query}`);
+    dash.opened.add(view.check);
+    await openSection("explanations");
+    return;
+  }
+  dash.file = name;
+  dash.section = file.kind === "tournament" ? "tournaments" : "runs";
   if (file.kind === "tournament") {
     dash.tournament = await api(`/api/tournament?${query}`);
-  } else if (file.kind === "check") {
-    dash.check = await api(`/api/check?${query}`);
   } else {
     dash.run = await api(`/api/run?${query}`);
     const last = dash.run.evaluations.at(-1);
@@ -1057,6 +1511,7 @@ async function openFile(name) {
     if (last) dash.tournament = await evaluationOf(dash.checkpoint);
   }
   history.replaceState(null, "", address());
+  fillFiles();
   renderDashboard();
   follow();
 }
@@ -1068,6 +1523,9 @@ function evaluationOf(checkpoint) {
 
 function setupDashboard() {
   $("#dash-file").addEventListener("change", (event) => guarded(() => openFile(event.target.value)));
+  for (const button of $$("#dash-sections button")) {
+    button.addEventListener("click", () => guarded(() => openSection(button.dataset.section)));
+  }
   $("#dash-refresh").addEventListener("click", () => guarded(async () => {
     await openDashboard();
     if (dash.file) await openFile(dash.file);
@@ -1082,9 +1540,11 @@ function setupDashboard() {
       } catch {
         throw new Error("that file is not JSON");
       }
+      closeFile();
+      dash.section = "tournaments";
       dash.tournament = await api("/api/tournament", data);
-      dash.run = null;
       dash.file = file.name;
+      fillFiles();
       $("#dash-file").value = "";
       renderDashboard();
     });
@@ -1102,7 +1562,52 @@ function setupDashboard() {
 
   const root = $("#dashboard");
   setupCharts(root);
+  root.addEventListener("toggle", (event) => {
+    const check = event.target.dataset?.check;
+    if (!check) return;
+    if (event.target.open) dash.opened.add(check);
+    else dash.opened.delete(check);
+  }, true);
   root.addEventListener("click", (event) => {
+    const open = event.target.closest("[data-open]");
+    if (open) {
+      guarded(() => openFile(open.dataset.open));
+      return;
+    }
+    const columns = event.target.closest("[data-columns]");
+    if (columns && dash.tournament) {
+      // Clicking the number box only edits it.
+      if (event.target.id === "dash-top" && dash.columns === "top") return;
+      dash.columns = columns.dataset.columns;
+      redrawHeadToHead();
+      return;
+    }
+    const opponents = event.target.closest("[data-opponents]");
+    if (opponents) {
+      dash.eachOpponent = opponents.dataset.opponents === "each";
+      redraw();
+      return;
+    }
+    const agent = event.target.closest("[data-agent]");
+    if (agent) {
+      dash.agent = agent.dataset.agent || null;
+      history.replaceState(null, "", address());
+      renderDashboard();
+      window.scrollTo(0, 0);
+      return;
+    }
+    const family = event.target.closest("[data-family]");
+    if (family) {
+      dash.family = family.dataset.family;
+      renderDashboard();
+      return;
+    }
+    const link = event.target.closest("[data-section-link]");
+    if (link) {
+      event.preventDefault();
+      guarded(() => openSection(link.dataset.sectionLink));
+      return;
+    }
     const replay = event.target.closest("button.replay");
     if (replay) {
       guarded(() => replayGame(replay));
@@ -1116,6 +1621,15 @@ function setupDashboard() {
   root.addEventListener("change", (event) => {
     const box = event.target.closest("[data-compare]");
     if (box) guarded(() => toggleCompare(box.dataset.compare, box.checked));
+    if (event.target.id === "dash-top" && dash.tournament) {
+      const value = Math.round(Number(event.target.value));
+      if (value >= 1) {
+        dash.top = value;
+        dash.columns = "top";
+        redrawHeadToHead();
+      }
+      return;
+    }
     if (event.target.id === "dash-measure") {
       dash.measure = event.target.value;
       redraw();
@@ -1147,12 +1661,23 @@ function setupDashboard() {
 // An address of the form #dashboard/<file>?compare=<run>,<run> opens the
 // dashboard on that file, compared with those runs.
 async function openFromAddress() {
+  const agent = location.hash.match(/^#dashboard\/agent\/(.+)$/);
+  if (agent) {
+    $('.tabs button[data-mode="dashboard"]').click();
+    dash.section = "overview";
+    dash.agent = decodeURIComponent(agent[1]);
+    return;
+  }
   const match = location.hash.match(/^#dashboard(?:\/([^?]*))?(?:\?compare=(.*))?$/);
   if (!match) return;
   $('.tabs button[data-mode="dashboard"]').click();
-  if (match[1]) {
+  const target = match[1] && decodeURIComponent(match[1]);
+  if (target && SECTIONS[target]) {
+    dash.section = target;
     await openDashboard();
-    await openFile(decodeURIComponent(match[1]));
+  } else if (target) {
+    await openDashboard();
+    await openFile(target);
     for (const name of (match[2] || "").split(",").filter(Boolean)) {
       if (dash.files.some((f) => f.kind === "run" && f.name === decodeURIComponent(name))) {
         await toggleCompare(decodeURIComponent(name), true);

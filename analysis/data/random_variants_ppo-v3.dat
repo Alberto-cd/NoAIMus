@@ -1,0 +1,6 @@
+oponente frecuencia tamaño gana bajo alto piedras ap_rival ac_rival ac_ppo ap_ppo
+poco-pequeño 0.5 pequeña 0.890 0.857 0.916 +4.68 0.466 0.696 0.272 0.209
+poco-grande 0.5 cualquiera 0.885 0.852 0.912 +6.63 0.454 0.676 0.117 0.201
+mucho-pequeño 0.95 pequeña 0.920 0.888 0.943 +6.54 0.823 0.788 0.275 0.170
+mucho-grande 0.95 cualquiera 0.897 0.866 0.922 +9.18 0.786 0.713 0.124 0.148
+random uniforme cualquiera 0.900 0.869 0.924 +9.05 0.798 0.708 0.125 0.145

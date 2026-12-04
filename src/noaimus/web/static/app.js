@@ -23,6 +23,8 @@ const STEP_MS = 1000;
 const SHOWDOWN_MS = 3500;
 // How long the lance banner is on the table at 1×; it is shorter at higher speeds.
 const ANNOUNCE_MS = 1400;
+// The agent that plays both pairs of a watched game, and explains it, unless another is chosen.
+const WATCHED_BY = "ppo-v1";
 
 const state = {
   mode: "play",
@@ -712,8 +714,8 @@ function factorsHtml(x) {
     const w = f.weight || 0;
     const width = (50 * Math.abs(w)) / most;
     const bar = w >= 0
-      ? `<span class="bar pos" style="left:50%;width:${width}%"></span>`
-      : `<span class="bar neg" style="left:${50 - width}%;width:${width}%"></span>`;
+      ? `<span class="xbar pos" style="left:50%;width:${width}%"></span>`
+      : `<span class="xbar neg" style="left:${50 - width}%;width:${width}%"></span>`;
     return `<tr><th scope="row">${esc(f.name)}</th><td>${number(f.value)}</td>
       <td class="barcell"><span class="axis"></span>${bar}</td><td>${w >= 0 ? "+" : ""}${w.toFixed(2)}</td></tr>`;
   }).join("");
@@ -835,6 +837,15 @@ function selectTab(mode) {
   for (const group of $$("#setup .fields")) {
     group.hidden = !group.dataset.for.split(" ").includes(mode);
   }
+  // A watched game explains its moves by the network that plays it, until the person
+  // chooses an agent to explain; elsewhere explanations are off until asked for.
+  const explainer = $("#explain-agent");
+  if (!explainer.dataset.chosen) {
+    const wanted = mode === "watch" ? WATCHED_BY : "";
+    const offered = [...explainer.options].some((o) => o.value === wanted);
+    explainer.value = offered ? wanted : "";
+    renderExplain();
+  }
 }
 
 function formValues() {
@@ -863,14 +874,17 @@ async function start() {
 async function setup() {
   document.body.insertAdjacentHTML("afterbegin", suitDefs());
   const { agents } = await api("/api/options");
-  const defaults = { partner: "expert", opponents: "expert", first: "expert", second: "hand-strength" };
+  const defaults = { partner: "expert", opponents: "expert", first: WATCHED_BY, second: WATCHED_BY };
   for (const select of $$("select[data-agents]")) {
     select.innerHTML = agents.map((name) =>
       `<option ${name === defaults[select.name] ? "selected" : ""}>${esc(name)}</option>`).join("");
   }
   const explainer = $("#explain-agent");
   explainer.insertAdjacentHTML("beforeend", agents.map((name) => `<option>${esc(name)}</option>`).join(""));
-  explainer.addEventListener("change", renderExplain);
+  explainer.addEventListener("change", () => {
+    explainer.dataset.chosen = "yes";
+    renderExplain();
+  });
   $("#explain-method").addEventListener("change", renderExplain);
   selectTab(state.mode);
   render();

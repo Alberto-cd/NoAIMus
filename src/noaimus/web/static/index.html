@@ -43,9 +43,15 @@
     <span class="hint">A file saved with <code>noaimus play --log</code> or downloaded here.</span>
   </div>
   <div class="fields" data-for="dashboard">
-    <label>Run, tournament or check <select name="file" id="dash-file"></select></label>
+    <div class="toggle sections" role="group" aria-label="Section" id="dash-sections">
+      <button type="button" data-section="overview" aria-pressed="true">Overview</button>
+      <button type="button" data-section="runs">Training runs</button>
+      <button type="button" data-section="tournaments">Tournaments</button>
+      <button type="button" data-section="explanations">Explanations</button>
+    </div>
+    <label id="dash-pick" hidden><span id="dash-pick-label">Run</span> <select name="file" id="dash-file"></select></label>
     <button type="button" id="dash-refresh">Refresh</button>
-    <label class="file">Or open a tournament
+    <label class="file" id="dash-open" hidden>Or open a tournament
       <input name="tournament" type="file" accept=".json,application/json">
     </label>
     <span class="hint" id="dash-hint"></span>
@@ -75,14 +81,19 @@
   </aside>
 </main>
 
+<!-- The controls stay above the explanation, whose height changes with every move,
+     so they keep their place on the page while a game is played or watched. -->
+<section id="controls" class="controls" aria-label="Controls"></section>
+<p id="error" class="error" role="alert" hidden></p>
+
 <section id="explain" class="explain" aria-label="Explanation">
   <div class="explain-head">
     <h2>Explain</h2>
     <label>Agent <select id="explain-agent"><option value="">off</option></select></label>
     <label title="How a network's choice is shared among the features">Attribution
       <select id="explain-method">
+        <option value="shapley" selected>Shapley values</option>
         <option value="integrated gradients">integrated gradients</option>
-        <option value="shapley">Shapley values</option>
       </select>
     </label>
   </div>
@@ -91,9 +102,6 @@
 
 <main id="dashboard" class="dashboard" aria-live="polite"></main>
 <div id="tip" class="tip" role="tooltip" hidden></div>
-
-<footer id="controls" class="controls"></footer>
-<p id="error" class="error" role="alert" hidden></p>
 
 <script src="/static/app.js"></script>
 <script src="/static/charts.js"></script>

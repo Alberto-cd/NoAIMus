@@ -1,0 +1,6 @@
+# The Rust the project's results were built with. rustup reads this file, so
+# every build, here and in CI, uses the same compiler.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

@@ -10,6 +10,9 @@ from dataclasses import dataclass, field, fields
 from statistics import fmean, variance
 from typing import NamedTuple
 
+import numpy as np
+import numpy.typing as npt
+
 from noaimus.engine import Lance
 from noaimus.runner.tournament import LancePlay, Pairing, Play, Tournament
 
@@ -171,49 +174,54 @@ def _ratings(
     deals: Sequence[Mapping[tuple[str, str], int]],
     rng: random.Random,
 ) -> dict[str, Estimate]:
-    fitted = _fit(teams, deals)
-    drawn = [_fit(teams, rng.choices(deals, k=len(deals))) for _ in range(_RESAMPLES)]
-    result = {}
-    for team in teams:
-        spread = sorted(ratings[team] for ratings in drawn)
-        low = spread[round(0.025 * (_RESAMPLES - 1))]
-        high = spread[round(0.975 * (_RESAMPLES - 1))]
-        result[team] = Estimate(fitted[team], low, high)
-    return result
+    index = {team: i for i, team in enumerate(teams)}
+    won = np.zeros((len(deals), len(teams), len(teams)))
+    played = np.zeros_like(won)
+    for d, deal in enumerate(deals):
+        for (team, other), count in deal.items():
+            won[d, index[team], index[other]] = count
+            played[d, index[team], index[other]] = 1
+    fitted = _fit(won, played, np.ones(len(deals)))
+    drawn = []
+    for _ in range(_RESAMPLES):
+        chosen = rng.choices(range(len(deals)), k=len(deals))
+        drawn.append(_fit(won, played, np.bincount(chosen, minlength=len(deals))))
+    spread = np.sort(np.array(drawn), axis=0)
+    low = spread[round(0.025 * (_RESAMPLES - 1))]
+    high = spread[round(0.975 * (_RESAMPLES - 1))]
+    return {
+        team: Estimate(float(fitted[i]), float(low[i]), float(high[i]))
+        for i, team in enumerate(teams)
+    }
 
 
 def _fit(
-    teams: Sequence[str], deals: Sequence[Mapping[tuple[str, str], int]]
-) -> dict[str, float]:
-    """The Bradley-Terry ratings for the matches won on the deals.
+    won: npt.NDArray[np.float64],
+    played: npt.NDArray[np.float64],
+    weights: npt.NDArray[np.float64] | npt.NDArray[np.int64],
+) -> npt.NDArray[np.float64]:
+    """The Bradley-Terry ratings for the matches won on the deals, each deal
+    counted `weights` times: `won[d, i, j]` is how many matches team i won
+    against team j on deal d, and `played[d, i, j]` is 1 if they met on it.
 
-    A deal holds the pairs of teams that played on it; a resampled set of deals
-    may leave a pair out, or a team, whose rating then stays where it starts.
+    A set of deals drawn again may leave a pair out, or a team, whose rating
+    then stays where it starts.
     """
-    pairs = dict.fromkeys(pair for deal in deals for pair in deal)
-    wins = {pair: 0.5 + sum(deal.get(pair, 0) for deal in deals) for pair in pairs}
-    strengths = dict.fromkeys(teams, 1.0)
+    met = np.tensordot(weights, played, 1) > 0
+    wins = np.where(met, 0.5 + np.tensordot(weights, won, 1), 0.0)
+    games = wins + wins.T
+    rivals = met.any(axis=1)
+    total = wins.sum(axis=1)
+    strengths = np.ones(len(wins))
     for _ in range(1000):
-        updated = {}
-        for team in teams:
-            rivals = [other for other in teams if (team, other) in wins]
-            if not rivals:
-                updated[team] = strengths[team]
-                continue
-            won = sum(wins[team, other] for other in rivals)
-            played = sum(
-                (wins[team, other] + wins[other, team])
-                / (strengths[team] + strengths[other])
-                for other in rivals
-            )
-            updated[team] = won / played
-        mean = math.exp(fmean(math.log(s) for s in updated.values()))
-        updated = {team: s / mean for team, s in updated.items()}
-        moved = max(abs(math.log(updated[t] / strengths[t])) for t in teams)
+        expected = (games / (strengths[:, None] + strengths[None, :])).sum(axis=1)
+        updated = np.where(rivals, total / np.where(rivals, expected, 1), strengths)
+        updated /= np.exp(np.log(updated).mean())
+        moved = np.abs(np.log(updated / strengths)).max()
         strengths = updated
         if moved < 1e-9:
             break
-    return {team: 1500 + 400 * math.log10(s) for team, s in strengths.items()}
+    return 1500 + 400 * np.log10(strengths)
 
 
 def _standing(sides: Sequence[tuple[Pairing, int]]) -> Standing:

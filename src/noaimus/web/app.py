@@ -20,6 +20,9 @@ Everything is JSON over a handful of routes, all answered by `App.handle`:
                           a saved tournament
     GET  /api/check?file=<name>
                           the results of a check of the explanations
+    GET  /api/overview    every agent of the saved tournaments, ranked together
+    GET  /api/explanations
+                          every check of the explanations, with its verdict
     POST /api/tournament  the same, for a tournament sent by the page
     POST /api/watch       play a game between agents and return all of it
     POST /api/replay      tell a saved game record
@@ -38,6 +41,7 @@ the person sends an action with the number of frames the page already has, and
 gets back the frames that followed.
 """
 
+import contextlib
 import json
 import random
 import threading
@@ -88,6 +92,8 @@ _DASHBOARD = {
     "/api/run/game",
     "/api/tournament",
     "/api/check",
+    "/api/overview",
+    "/api/explanations",
 }
 
 type Response = tuple[int, str, bytes]
@@ -178,6 +184,12 @@ class App:
         self._library = Library(runs)
         self._library_lock = threading.Lock()
 
+    def warm(self) -> None:
+        """Work out the dashboard's overview now, which takes a while the first
+        time, so that the page does not wait for it."""
+        with self._library_lock, contextlib.suppress(FileError):
+            self._library.overview()
+
     def handle(self, method: str, path: str, body: bytes = b"") -> Response:
         """The status, content type and body that answer a request."""
         path, _, query = path.partition("?")
@@ -220,6 +232,10 @@ class App:
         if path == "/api/files":
             root = None if library.root is None else str(library.root)
             return {"root": root, "files": library.files()}
+        if path == "/api/overview":
+            return library.overview()
+        if path == "/api/explanations":
+            return library.explanations()
         name = _query(query, "file")
         if path == "/api/run":
             since = query.get("since", [None])[0]

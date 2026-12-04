@@ -161,11 +161,20 @@ The server keeps the game; the page only draws it. A game is sent to the page as
 
 ### Explanation mode
 
-Under the table, in Play, Watch and Replay, any agent can be chosen to explain the decision shown: what it would play there and why, as `agent.explain` gives it (see [Explanations](STRATEGIES.md#explanations)). The page shows the move it suggests, its reasons in a sentence, and the numbers behind them: the actions it weighed with their probabilities or values, the quantities its rules compared or the features that moved a network most, the card swaps that would change a network's mind, and the hands a search imagined the others held. A network's attributions are by integrated gradients unless Shapley values are chosen beside the agent. In a game watched or replayed, every hand is face up, so any seat's decision is explained, and the move actually played is shown beside the suggestion. In a game being played, only the person's own turns are explained, so that no explanation gives away a card the person cannot see. The agent is built afresh for each decision, from the seed the seat would have had, and remembers nothing of earlier hands.
+Under the table and its controls, in Play, Watch and Replay, any agent can be chosen to explain the decision shown: what it would play there and why, as `agent.explain` gives it (see [Explanations](STRATEGIES.md#explanations)). Watch starts with `ppo-v1` in both pairs, explained by itself, so a watched game shows a network's reasons from the first move; elsewhere explanations are off until an agent is chosen, and once one is chosen it stays chosen across the modes. The page shows the move it suggests, its reasons in a sentence, and the numbers behind them: the actions it weighed with their probabilities or values, the quantities its rules compared or the features that moved a network most, the card swaps that would change a network's mind, and the hands a search imagined the others held. A network's attributions are by Shapley values unless integrated gradients are chosen beside the agent. In a game watched or replayed, every hand is face up, so any seat's decision is explained, and the move actually played is shown beside the suggestion. In a game being played, only the person's own turns are explained, so that no explanation gives away a card the person cannot see. The agent is built afresh for each decision, from the seed the seat would have had, and remembers nothing of earlier hands.
 
 ### Dashboard
 
-The dashboard finds run logs (`.jsonl`) and saved tournaments (`.json`) in the runs directory, `runs/` unless `serve --runs` names another, and in the directories below it. A tournament file can also be opened from anywhere on disk. The server computes every number, with the same code as `noaimus report`, and the page draws them:
+The dashboard finds run logs (`.jsonl`), saved tournaments (`.json`) and the results of the checks of the explanations in the runs directory, `runs/` unless `serve --runs` names another, and in the directories below it. The server computes every number, with the same code as `noaimus report`, and the page draws them, in four sections:
+
+| Section | Shows |
+| --- | --- |
+| Overview | Every agent of every saved tournament in one ranking, from one set of ratings fitted to all their matches together; `cfr-v2` is counted as `cfr`, the same policy. Choosing an agent opens its page: its rank, how it did against each opponent, and its training runs and tournaments |
+| Training runs | The run logs, with their method and how they ended; a run opens on how strong it got |
+| Tournaments | The saved tournaments, with their agents; a tournament file can also be opened from anywhere on disk |
+| Explanations | Every check of the explanations with a verdict in words, and the numbers behind each below |
+
+A tournament shows:
 
 | View | Shows |
 | --- | --- |
@@ -174,7 +183,7 @@ The dashboard finds run logs (`.jsonl`) and saved tournaments (`.json`) in the r
 | Lances | The stones per hand each team wins or loses in each lance, as bars either side of zero |
 | Way of playing | How often each team says mus, bets, goes órdago, bluffs and accepts |
 
-A run log shows the run's settings and progress, how it improved, and the evaluation of any of its checkpoints. Every training chart can be drawn against the step or against the time spent training:
+A run log opens on a summary: how its last and best checkpoints did against the reference opponents together, and its hardest and easiest opponents. Below are how it improved, the training statistics that tell whether training was healthy, smoothed and explained, with the rest folded away, its settings, and the evaluation of any of its checkpoints. Every training chart can be drawn against the step or against the time spent training:
 
 | Chart | Shows | For |
 | --- | --- | --- |
@@ -188,7 +197,7 @@ A run log shows the run's settings and progress, how it improved, and the evalua
 
 Every chart has its values in a table under it. Clicking a point of a chart opens the evaluation of its checkpoint.
 
-The results of the [checks of the explanations](STRATEGIES.md#checking-the-explanations) in `runs/explanations/` are listed as checks. Faithfulness, robustness and the comparison across networks trained with other seeds show each measure as a dot at its mean over the decisions, on a line from the 10th to the 90th percentile; the probes show how well each concept is read from the inputs and from each hidden layer, of the trained network and of one with its weights drawn at random.
+On the Explanations page, the results of the [checks of the explanations](STRATEGIES.md#checking-the-explanations) in `runs/explanations/` each get a verdict: passes, partly or fails, by the thresholds in `web/overview.py`. Below them, faithfulness, robustness and the comparison across networks trained with other seeds show each measure as a dot at its mean over the decisions, on a line from the 10th to the 90th percentile; the probes show how well each concept is read from the inputs and from each hidden layer, of the trained network and of one with its weights drawn at random.
 
 - **Following a run.** While a run's log has no `end` record, the page checks it every few seconds and draws it again when it has changed, keeping the place on the page, the tables left open and the checkpoint chosen. Unless one was chosen, the latest evaluation is shown. A run that dies without logging how it ended looks the same as one still going, so the page says when the log last changed.
 - **Comparing runs.** Other runs, or the same run with other seeds, can be drawn on the same charts as the one shown: their win rate and stones per hand against all the reference opponents or against one of them, and the training statistics they all log. A run keeps its colour while others are added or removed. Curves are only comparable between runs evaluated with the same settings and rules, and the page warns when they were not.

@@ -22,9 +22,10 @@ from noaimus.runner.metrics import (
     ratings,
     standings,
 )
-from noaimus.runner.results import decode_tournament
+from noaimus.runner.results import decode_tournament, read_text
 from noaimus.runner.runs import Run, load_run
 from noaimus.runner.tournament import Tournament
+from noaimus.web.overview import explanations_view, overview_view
 
 # The deals of an evaluation whose games are offered to be replayed.
 _SAMPLE_DEALS = 3
@@ -42,6 +43,12 @@ class _Stamp:
     size: int
 
 
+# The round-robin of every agent, `noaimus.runner.everyone`'s file: when the
+# runs directory holds it, the overview ranks the agents by it alone and the
+# dashboard lists no other tournament.
+ROUND_ROBIN = "everyone.json.gz"
+
+
 class Library:
     """The run logs and saved tournaments in a directory and the ones below it.
 
@@ -52,9 +59,13 @@ class Library:
 
     def __init__(self, root: Path | None) -> None:
         self.root = root
-        self._kinds: dict[Path, tuple[_Stamp, str | None]] = {}
+        self._kinds: dict[Path, tuple[_Stamp, str | None, dict[str, Any]]] = {}
         self._runs: dict[Path, tuple[_Stamp, Run]] = {}
         self._views: dict[Path, tuple[_Stamp, dict[str, Any]]] = {}
+        self._tournaments: dict[Path, tuple[_Stamp, Tournament]] = {}
+        self._overview: tuple[tuple[tuple[str, _Stamp], ...], dict[str, Any]] | None = (
+            None
+        )
 
     def files(self) -> list[dict[str, Any]]:
         """Every run log and tournament, the most recently changed first."""
@@ -65,10 +76,12 @@ class Library:
             relative = path.relative_to(self.root)
             if any(part.startswith(".") for part in relative.parts):
                 continue
-            if not path.is_file() or path.suffix not in (".json", ".jsonl"):
+            if not path.is_file() or not path.name.endswith(
+                (".json", ".jsonl", ".json.gz")
+            ):
                 continue
             stat = path.stat()
-            kind = self._kind(path, _Stamp(stat.st_mtime_ns, stat.st_size))
+            kind, about = self._kind(path, _Stamp(stat.st_mtime_ns, stat.st_size))
             if kind is None:
                 continue
             modified = datetime.fromtimestamp(stat.st_mtime, UTC)
@@ -77,7 +90,10 @@ class Library:
                 "kind": kind,
                 "modified": modified.isoformat(timespec="seconds"),
                 "bytes": stat.st_size,
+                **about,
             }
+            if kind == "tournament":
+                file["round_robin"] = file["name"] == ROUND_ROBIN
             found.append((stat.st_mtime_ns, file))
         found.sort(key=lambda item: (-item[0], item[1]["name"]))
         return [file for _, file in found]
@@ -127,10 +143,67 @@ class Library:
 
     def tournament(self, name: str) -> Tournament:
         path = self._path(name, "tournament")
+        stamp = _stamp(path)
+        cached = self._tournaments.get(path)
+        if cached is not None and cached[0] == stamp:
+            return cached[1]
         try:
-            return decode_tournament(json.loads(path.read_text(encoding="utf-8")))
+            tournament = decode_tournament(json.loads(read_text(path)))
         except (KeyError, TypeError, ValueError) as error:
             raise FileError(f"{name} is not a tournament that can be read") from error
+        self._tournaments[path] = (stamp, tournament)
+        return tournament
+
+    def overview(self) -> dict[str, Any]:
+        """Every agent ranked together, as `overview_view` gives them: by the
+        round-robin when there is one, otherwise by every saved tournament
+        pooled; worked out again only once one changes."""
+        if self.root is None:
+            return overview_view({})
+        root = self.root
+        names = [f["name"] for f in self.files() if f["kind"] == "tournament"]
+        if ROUND_ROBIN in names:
+            names = [ROUND_ROBIN]
+        stamps = tuple((name, _stamp(root / name)) for name in names)
+        if self._overview is not None and self._overview[0] == stamps:
+            return self._overview[1]
+        tournaments = {}
+        for name in names:
+            try:
+                tournaments[name] = self.tournament(name)
+            except FileError:
+                continue
+        view = {
+            **overview_view(tournaments),
+            "source": ROUND_ROBIN if names == [ROUND_ROBIN] else None,
+        }
+        self._overview = (stamps, view)
+        return view
+
+    def explanations(self) -> dict[str, Any]:
+        """The results of every check of the explanations, as
+        `explanations_view` gives them; of each kind, the most recent file."""
+        found: dict[str, dict[str, Any]] = {}
+        shown: dict[str, dict[str, Any]] = {}
+        for file in self.files():
+            if file["kind"] != "check":
+                continue
+            assert self.root is not None
+            try:
+                data = json.loads(
+                    (self.root / file["name"]).read_text(encoding="utf-8")
+                )
+                view = check_view(file["name"], data)
+            except (OSError, KeyError, TypeError, ValueError):
+                continue
+            if view["check"] not in found:
+                found[view["check"]] = data
+                shown[view["check"]] = view
+        try:
+            summary = explanations_view(found)
+        except (KeyError, TypeError, ValueError) as error:
+            raise FileError("the checks of the explanations cannot be read") from error
+        return {**summary, "checks": shown}
 
     def _path(self, name: str, kind: str) -> Path:
         listed = {file["name"]: file["kind"] for file in self.files()}
@@ -139,28 +212,57 @@ class Library:
         assert self.root is not None
         return self.root / name
 
-    def _kind(self, path: Path, stamp: _Stamp) -> str | None:
+    def _kind(self, path: Path, stamp: _Stamp) -> tuple[str | None, dict[str, Any]]:
         """Whether the file is a run log, a tournament, a check of the
-        explanations, or none of them."""
+        explanations, or none of them, and what the listing says of it: a run's
+        method and how it ended, a tournament's teams and deals."""
         cached = self._kinds.get(path)
         if cached is not None and cached[0] == stamp:
-            return cached[1]
-        kind = None
+            return cached[1], cached[2]
+        kind: str | None = None
+        about: dict[str, Any] = {}
         try:
-            with path.open(encoding="utf-8") as file:
-                if path.suffix == ".jsonl":
+            if path.suffix == ".jsonl":
+                with path.open(encoding="utf-8") as file:
                     first = json.loads(file.readline())
-                    kind = "run" if first.get("type") == "run" else None
-                else:
-                    data = json.load(file)
-                    if "pairings" in data:
-                        kind = "tournament"
-                    elif check_kind(data) is not None:
-                        kind = "check"
-        except (OSError, UnicodeDecodeError, ValueError, AttributeError, TypeError):
+                if first.get("type") == "run":
+                    kind = "run"
+                    about = {"method": first.get("method"), **_ending(path)}
+            else:
+                data = json.loads(read_text(path))
+                if "pairings" in data:
+                    kind = "tournament"
+                    about = {"teams": list(data["teams"]), "deals": data["deals"]}
+                elif check_kind(data) is not None:
+                    kind = "check"
+        except (
+            OSError,
+            EOFError,
+            UnicodeDecodeError,
+            ValueError,
+            AttributeError,
+            TypeError,
+        ):
             pass
-        self._kinds[path] = (stamp, kind)
-        return kind
+        self._kinds[path] = (stamp, kind, about)
+        return kind, about
+
+
+def _ending(path: Path) -> dict[str, Any]:
+    """How a run log ended, from its last record: its status and the seconds
+    it trained, or nothing while it is still going."""
+    with path.open("rb") as file:
+        file.seek(0, 2)
+        size = file.tell()
+        file.seek(max(0, size - 4096))
+        lines = file.read().decode("utf-8", errors="replace").strip().splitlines()
+    try:
+        last = json.loads(lines[-1]) if lines else {}
+    except ValueError:
+        return {}
+    if last.get("type") != "end":
+        return {}
+    return {"status": last.get("status"), "seconds": last.get("seconds")}
 
 
 def check_kind(data: object) -> str | None:
@@ -221,6 +323,7 @@ def run_view(run: Run) -> dict[str, Any]:
             "opponents": list(run.evaluation.opponents),
         },
         "started": run.started,
+        "code": None if run.code is None else dict(run.code),
         "status": run.status,
         "seconds": run.seconds,
         # The last step the run has logged anything about.

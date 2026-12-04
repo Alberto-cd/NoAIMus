@@ -198,6 +198,12 @@ def _deal_seeds(teams: Sequence[Team], deals: int, seed: int) -> list[int]:
         raise ValueError("a tournament takes at least two teams")
     if deals < 1:
         raise ValueError("a tournament takes at least one deal")
+    return deal_seeds(deals, seed)
+
+
+def deal_seeds(deals: int, seed: int) -> list[int]:
+    """The seeds of the deals of every tournament played on `deals` deals from
+    `seed`: the first of more deals are those of fewer."""
     rng = random.Random(seed)
     return [rng.randrange(2**32) for _ in range(deals)]
 
