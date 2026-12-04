@@ -121,8 +121,10 @@ Shows why an agent makes each decision, so a human can learn to play mus from it
 
 ## 9. Analysis
 
-- [ ] Full tournament across every strategy
+- [x] Full tournament across every strategy
 - [ ] Written report: which strategies win, where, and why
+
+`runs/everyone.json.gz` plays all 29 agents against every other on 200 deals from seed 7001. `ppo-v3`, `ppo-v2`'s recipe with `random` in its pool, tops it, winning 70% of its games, and no agent beats it with its whole interval above 50%. The case study of why `ppo-v2` loses to `random`, and of `ppo-v3`, is [analysis/walkthrough.ipynb](analysis/walkthrough.ipynb).
 - [ ] Sensitivity of the results to the rule variant
 
 ## 10. LAN multiplayer server
