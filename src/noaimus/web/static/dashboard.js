@@ -952,12 +952,6 @@ const CHECK_DOCS = {
   seeds: "Checking the explanations",
   probes: "Probes",
 };
-const CHECK_TITLES = {
-  faithfulness: "Faithfulness: the explanations follow the network",
-  robustness: "Robustness: the explanations ignore what should not matter",
-  seeds: "Across networks trained alike",
-  probes: "Probes: what the hidden layers know",
-};
 const METHODS = { "integrated gradients": "Integrated gradients", shapley: "Shapley values" };
 const CORRELATION = [-1, 1];
 const SHARE = [0, 1];
@@ -1147,11 +1141,7 @@ function overviewHtml(o, explanations) {
     return `<p class="welcome">There are no saved tournaments yet. Save one with <code>noaimus tournament --save</code> in the runs directory.</p>`;
   }
   const best = o.agents[0];
-  const counts = {};
-  for (const v of explanations?.verdicts || []) counts[v.status] = (counts[v.status] || 0) + 1;
-  const checks = explanations && explanations.verdicts.length
-    ? `${counts.pass || 0} of ${explanations.verdicts.filter((v) => v.status !== "info").length} pass`
-    : "none yet";
+  const checks = explanations && explanations.verdicts.length ? checksSummary(explanations.verdicts) : "none yet";
   const tiles = `<div class="tiles">
     ${tile("Strongest agent", esc(best.name), `rated ${best.rating.value.toFixed(0)}, ${esc(best.family.toLowerCase())}`)}
     ${tile("Agents ranked", o.agents.length, o.source
@@ -1272,30 +1262,81 @@ function agentHtml(o, name) {
 
 // Explanations
 
+// The verdicts in a few words, by family: "Faithful · robust 2 of 3".
+function checksSummary(verdicts) {
+  const of = (family) => verdicts.filter((v) => v.family === family);
+  const parts = [];
+  const faithful = of("faithfulness");
+  if (faithful.length) {
+    parts.push(faithful.every((v) => v.status === "pass") ? "Faithful" : "Not faithful");
+  }
+  const robust = of("robustness");
+  if (robust.length) {
+    const passed = robust.filter((v) => v.status === "pass").length;
+    parts.push(passed === robust.length ? "robust" : `robust ${passed} of ${robust.length}`);
+  }
+  return parts.join(" · ") || "none yet";
+}
+
+// What each file's numbers are about, where a family has more than one.
+const CHECK_PARTS = {
+  robustness: "The cards, and the seed of the explanation method",
+  seeds: "Networks trained alike with other seeds",
+};
+
+// The families of checks, each with the files whose numbers stand behind it.
+const FAMILIES_OF_CHECKS = [
+  {
+    family: "faithfulness",
+    title: "Faithfulness: the explanations follow the network",
+    lede: "Whether an explanation comes from what the network learned, and whether what it credits most is what moves the decision.",
+    files: ["faithfulness"],
+  },
+  {
+    family: "robustness",
+    title: "Robustness: the same explanation where nothing that matters changed",
+    lede: "Whether the explanations stay the same when the cards change in ways the rules ignore, when the explanation method is run with another seed, and when the network is trained again with another seed.",
+    files: ["robustness", "seeds"],
+  },
+  {
+    family: "probes",
+    title: "Probes: what the hidden layers know",
+    lede: "A ridge regression tries to read, from each hidden layer, something the network cannot see. Not a check that passes or fails: it says what the network works out.",
+    files: ["probes"],
+  },
+];
+
 function explanationsHtml(e) {
   if (!e) return loadingHtml("Reading the checks of the explanations…");
   if (!e.verdicts.length) {
     return `<p class="welcome">No check of the explanations has been run yet. Run <code>python -m noaimus.runner.checks faithfulness</code>, <code>robustness</code> and <code>seeds</code>, and <code>python -m noaimus.runner.probes</code>.</p>`;
   }
-  const cards = e.verdicts.map((v) => `<section class="dcard verdict-card">
-      ${verdictPill(v.status)}
-      <h2>${esc(v.title)}</h2>
-      <p class="lede">${esc(v.text)}</p>
-    </section>`).join("");
-  const order = ["faithfulness", "robustness", "seeds", "probes"];
-  const details = order.filter((name) => e.checks[name]).map((name) => {
-    const view = e.checks[name];
-    return `<details class="check" ${dash.opened.has(name) ? "open" : ""} data-check="${name}">
-      <summary><h2>${esc(CHECK_TITLES[name])}</h2><span class="muted">${view.results.decisions.toLocaleString()} decisions · the numbers behind it</span></summary>
-      ${checkBodyHtml(view)}
-    </details>`;
+  const families = FAMILIES_OF_CHECKS.map((f) => {
+    const verdicts = e.verdicts.filter((v) => v.family === f.family);
+    const files = f.files.filter((name) => e.checks[name]);
+    if (!verdicts.length && !files.length) return "";
+    const rows = verdicts.map((v) => `<div class="verdict-row">
+        ${verdictPill(v.status)}
+        <div><h3>${esc(v.title)}</h3><p>${esc(v.text)}</p></div>
+      </div>`).join("");
+    const open = dash.opened.has(f.family) || files.some((name) => dash.opened.has(name));
+    const decisions = files.length ? e.checks[files[0]].results.decisions : null;
+    const numbers = files.length ? `<details class="check" ${open ? "open" : ""} data-check="${f.family}">
+        <summary><h2>The numbers behind it</h2>${decisions ? `<span class="muted">${decisions.toLocaleString()} decisions</span>` : ""}</summary>
+        ${files.map((name) => `${files.length > 1 ? `<h3 class="check-part">${esc(CHECK_PARTS[name])}</h3>` : ""}${checkBodyHtml(e.checks[name])}`).join("")}
+      </details>` : "";
+    return `<section class="dcard family">
+      <h2>${esc(f.title)}</h2>
+      <p class="lede">${esc(f.lede)}</p>
+      <div class="verdict-rows">${rows}</div>
+      ${numbers}
+    </section>`;
   }).join("");
   return `<section class="dcard run">
       <h2>Can the explanations be trusted?</h2>
-      <p class="lede">The checks run on <code>ppo-v2</code>'s decisions: whether its explanations follow what the network does, ignore what should not matter, and come out the same each time. See “Checking the explanations” in docs/STRATEGIES.md.</p>
+      <p class="lede">The checks run on <code>ppo-v2</code>'s decisions, in two families: faithfulness, whether its explanations follow what the network does, and robustness, whether they stay the same where nothing that matters changed. The probes, last, say what the network knows. See “Checking the explanations” in docs/STRATEGIES.md.</p>
     </section>
-    <div class="verdicts">${cards}</div>
-    ${details}`;
+    ${families}`;
 }
 
 // Lists of what a section can open

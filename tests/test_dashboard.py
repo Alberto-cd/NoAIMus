@@ -426,6 +426,8 @@ def test_the_explanations_page_gives_a_verdict_for_each_check() -> None:
     }
     verdicts = explanations_view(checks)["verdicts"]
     assert [v["status"] for v in verdicts] == ["pass", "pass", "pass", "partly", "info"]
+    families = [v["family"] for v in verdicts]
+    assert families == ["faithfulness"] + ["robustness"] * 3 + ["probes"]
     noisy = json.loads(json.dumps(checks["faithfulness"]))
     noisy["shapley"]["rank correlation with all randomised"]["mean"] = 0.9
     assert explanations_view({"faithfulness": noisy})["verdicts"][0]["status"] == "fail"

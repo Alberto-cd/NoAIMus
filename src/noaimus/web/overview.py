@@ -275,14 +275,24 @@ def _probes(r: Mapping[str, Any]) -> dict[str, str]:
 
 def explanations_view(checks: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
     """Every check of the explanations there are results of, by kind, with a
-    verdict for each in words."""
+    verdict for each in words.
+
+    Each verdict names its `family`: faithfulness, whether the explanations
+    follow the network; robustness, whether they stay the same where nothing
+    that matters changed (the cards, the seed of the method, the seed of the
+    network); and the probes, which say what the network knows and pass no
+    verdict."""
     verdicts: list[dict[str, str]] = []
     if "faithfulness" in checks:
-        verdicts.append(_faithfulness(checks["faithfulness"]))
+        verdicts.append(
+            _faithfulness(checks["faithfulness"]) | {"family": "faithfulness"}
+        )
     if "robustness" in checks:
-        verdicts.extend(_robustness(checks["robustness"]))
+        verdicts.extend(
+            v | {"family": "robustness"} for v in _robustness(checks["robustness"])
+        )
     if "seeds" in checks:
-        verdicts.append(_seeds(checks["seeds"]))
+        verdicts.append(_seeds(checks["seeds"]) | {"family": "robustness"})
     if "probes" in checks:
-        verdicts.append(_probes(checks["probes"]))
+        verdicts.append(_probes(checks["probes"]) | {"family": "probes"})
     return {"kind": "explanations", "verdicts": verdicts, "checks": dict(checks)}
