@@ -84,6 +84,8 @@ AGENTS: dict[str, Callable[[int], Agent]] = {
     # The neural agents, by the run that trained them.
     "ppo-v1": lambda seed: NeuralAgent(_network("v1"), seed),
     "ppo-v2": lambda seed: NeuralAgent(_network("v2"), seed),
+    # ppo-v2's recipe with `random` among the fixed opponents of the pool.
+    "ppo-v3": lambda seed: NeuralAgent(_network("v3"), seed),
     "determinised-cfr": lambda seed: DeterminisedAgent(
         seed, objective="chance", blueprint=_policy()
     ),

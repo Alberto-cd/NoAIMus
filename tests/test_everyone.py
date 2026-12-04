@@ -38,6 +38,22 @@ def test_pairings_on_the_same_deals_are_found_and_merged(
     assert full.config == GameConfig()
 
 
+def test_the_round_robin_and_gzipped_tournaments_count_as_played(
+    tmp_path: Path,
+) -> None:
+    names = ("passive", "random")
+    small = play_tournament([Team(n, AGENTS[n]) for n in names], deals=1, seed=5)
+    save_tournament(small, tmp_path / "everyone.json.gz")
+    for folder in ("older", ".everyone"):
+        (tmp_path / folder).mkdir()
+    save_tournament(small, tmp_path / "older" / "more.json.gz")
+    save_tournament(small, tmp_path / ".everyone" / "a--b.json")
+    (tmp_path / "notes.jsonl").write_text("{}\n", encoding="utf-8")
+    paths = [p.relative_to(tmp_path).as_posix() for p in everyone.saved(tmp_path)]
+    assert paths[0] == "everyone.json.gz"
+    assert sorted(paths[1:]) == [".everyone/a--b.json", "older/more.json.gz"]
+
+
 def test_the_overview_counts_a_pairing_saved_twice_once() -> None:
     names = ("passive", "random", "random-low")
     full = play_tournament([Team(n, AGENTS[n]) for n in names], deals=2, seed=5)

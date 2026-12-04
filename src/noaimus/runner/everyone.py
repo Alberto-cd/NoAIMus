@@ -70,6 +70,8 @@ EVERYONE = (
     "ismcts-unanchored",
     "determinised-uniform",
     "determinised-weighed",
+    # Added after ppo-v3 was trained.
+    "ppo-v3",
 )
 
 # Names under which the same agent was saved: `cfr` plays the policy `cfr-v2`,
@@ -108,6 +110,17 @@ def found(paths: Iterable[Path]) -> dict[frozenset[str], Pairing]:
             teams = (_name(pairing.teams[0]), _name(pairing.teams[1]))
             pairings.setdefault(frozenset(teams), Pairing(teams, pairing.matches))
     return pairings
+
+
+def saved(root: Path) -> list[Path]:
+    """Every saved tournament below `root`, gzipped or not: the round-robin
+    itself, so that its pairings need not be played again, then the rest,
+    the parts in `PARTS` among them."""
+    rest = sorted(
+        p for p in root.rglob("*.json*") if p.name.endswith((".json", ".json.gz"))
+    )
+    first = [p for p in rest if p.name == RESULT.name and p.parent == root]
+    return first + [p for p in rest if p not in first]
 
 
 def _cost(pair: tuple[str, str]) -> int:
@@ -153,8 +166,7 @@ def _log(message: str) -> None:
 
 
 def _merge(agents: tuple[str, ...]) -> None:
-    saved = [p for p in RUNS.rglob("*.json") if p != RESULT]
-    tournament = merged(agents, found(saved))
+    tournament = merged(agents, found(saved(RUNS)))
     save_tournament(tournament, RESULT)
     total = len(agents) * (len(agents) - 1) // 2
     _log(f"saved {RESULT}: {len(tournament.pairings)} of {total} pairings")
@@ -175,7 +187,7 @@ def main(argv: list[str] | None = None) -> None:
     PARTS.mkdir(parents=True, exist_ok=True)
     # The pairings saved in PARTS are found with the rest, so a run picks up
     # where one stopped.
-    have = found(p for p in RUNS.rglob("*.json") if p != RESULT)
+    have = found(saved(RUNS))
     missing = [
         pair for pair in combinations(EVERYONE, 2) if frozenset(pair) not in have
     ]
